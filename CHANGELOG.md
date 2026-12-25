@@ -2,6 +2,19 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.2] - 2026-12-25
+
+### Fixed
+
+- **ci**: auto bump version from conventional commits
+- **ci**: migrate to cargo-audit-install and fix Windows test import
+- **ci**: gate platform-specific imports and make E2E test cross-platform
+- **security**: restrict private config permissions and strengthen CI checks
+
+### Changed
+
+- **core**: modularize session and i18n tables with E2E SSH coverage
+
 ## [0.3.1] - 2026-12-25
 
 ### Added
