@@ -116,8 +116,8 @@ pub fn trust(
     let path = path();
     let dir = path
         .parent()
-        .ok_or_else(|| "无法确定 known_hosts 所在目录".to_string())?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("创建 {} 失败: {e}", dir.display()))?;
+        .ok_or_else(|| tr!("无法确定 known_hosts 所在目录").to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| tfn!("创建 {} 失败: {e}", e => e ; dir.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -144,13 +144,13 @@ pub fn trust(
     content.push('\n');
 
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, content).map_err(|e| format!("写入 {} 失败: {e}", tmp.display()))?;
+    std::fs::write(&tmp, content).map_err(|e| tfn!("写入 {} 失败: {e}", e => e ; tmp.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    std::fs::rename(&tmp, &path).map_err(|e| format!("更新 {} 失败: {e}", path.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| tfn!("更新 {} 失败: {e}", e => e ; path.display()))?;
     Ok(())
 }
 

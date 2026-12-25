@@ -85,36 +85,36 @@ impl Host {
     /// 校验字段合法性，同时防止地址、用户名或额外参数被拼成额外的 shell 命令。
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
-            return Err("请填写主机名称".into());
+            return Err(tr!("请填写主机名称").into());
         }
         let address = self.host.trim();
         if address.is_empty() {
-            return Err("请填写主机地址".into());
+            return Err(tr!("请填写主机地址").into());
         }
         if !address
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_'))
         {
-            return Err("主机地址包含非法字符".into());
+            return Err(tr!("主机地址包含非法字符").into());
         }
         if self.port == 0 {
-            return Err("端口需在 1–65535 之间".into());
+            return Err(tr!("端口需在 1–65535 之间").into());
         }
         let user = self.user.trim();
         if !user
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '$'))
         {
-            return Err("用户名包含非法字符".into());
+            return Err(tr!("用户名包含非法字符").into());
         }
         if self.identity.contains('\n') || self.identity.contains('\r') {
-            return Err("证书路径不能包含换行符".into());
+            return Err(tr!("证书路径不能包含换行符").into());
         }
         let jump = self.jump.trim();
         if !jump.chars().all(|c| {
             c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_' | '@')
         }) {
-            return Err("跳板机包含非法字符".into());
+            return Err(tr!("跳板机包含非法字符").into());
         }
         parse_extra_args(&self.extra_args)?;
         Ok(())
@@ -190,10 +190,10 @@ impl Host {
         let mut parts = vec![format!("{}:{}", self.host.trim(), self.port)];
         let user = self.user.trim();
         if !user.is_empty() {
-            parts.push(format!("用户 {user}"));
+            parts.push(tfn!("用户 {user}", user => user));
         }
         if !self.group.trim().is_empty() {
-            parts.push(format!("分组 {}", self.group.trim()));
+            parts.push(tf!("分组 {}", self.group.trim()));
         }
         parts.join(" · ")
     }
@@ -251,7 +251,7 @@ pub fn parse_extra_args(input: &str) -> Result<Vec<String>, String> {
             c,
             ';' | '&' | '|' | '`' | '$' | '<' | '>' | '\n' | '\r' | '(' | ')'
         ) {
-            return Err("额外 SSH 参数包含不允许的 shell 字符".into());
+            return Err(tr!("额外 SSH 参数包含不允许的 shell 字符").into());
         }
         if escaped {
             current.push(c);
@@ -290,7 +290,7 @@ pub fn parse_extra_args(input: &str) -> Result<Vec<String>, String> {
         }
     }
     if escaped || quote.is_some() {
-        return Err("额外 SSH 参数中的引号未闭合".into());
+        return Err(tr!("额外 SSH 参数中的引号未闭合").into());
     }
     if has_token {
         args.push(current);
@@ -301,20 +301,20 @@ pub fn parse_extra_args(input: &str) -> Result<Vec<String>, String> {
 /// 将 Unix 秒时间戳格式化为相对时间。
 pub fn format_last_used(ts: u64) -> String {
     if ts == 0 {
-        return "从未".into();
+        return tr!("从未").into();
     }
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
-        return "从未".into();
+        return tr!("从未").into();
     };
     let secs = now.as_secs().saturating_sub(ts);
     if secs < 60 {
-        "刚刚".into()
+        tr!("刚刚").into()
     } else if secs < 3600 {
-        format!("{} 分钟前", secs / 60)
+        tf!("{} 分钟前", secs / 60)
     } else if secs < 86400 {
-        format!("{} 小时前", secs / 3600)
+        tf!("{} 小时前", secs / 3600)
     } else {
-        format!("{} 天前", secs / 86400)
+        tf!("{} 天前", secs / 86400)
     }
 }
 

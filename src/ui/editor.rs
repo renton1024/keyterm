@@ -79,7 +79,7 @@ impl EditorState {
     pub fn validated_host(&self) -> Result<Host, String> {
         let port = match self.port.trim().parse::<u16>() {
             Ok(p) if p > 0 => p,
-            _ => return Err("端口需为 1–65535 的数字".into()),
+            _ => return Err(tr!("端口需为 1–65535 的数字").into()),
         };
         let host = Host {
             id: self.id.clone().unwrap_or_else(new_id),
@@ -120,27 +120,27 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
     let saved = ui
         .dialog(EDITOR_DIALOG)
         .title(if state.is_edit() {
-            "编辑主机"
+            tr!("编辑主机")
         } else {
-            "新增主机"
+            tr!("新增主机")
         })
         .children(|ui| {
             ui.column().w_fill().gap(10).children(|ui| {
-                field(ui, "名称", |ui| {
+                field(ui, tr!("名称"), |ui| {
                     ui.row().w_fill().gap(8).items_center().children(|ui| {
                         ui.text_input(&mut state.name)
-                            .placeholder("例如：生产服务器")
+                            .placeholder(tr!("例如：生产服务器"))
                             .w_fill()
                             .autofocus();
                         if ui
                             .button(if state.favorite {
-                                "★ 已收藏"
+                                tr!("★ 已收藏")
                             } else {
-                                "☆ 收藏"
+                                tr!("☆ 收藏")
                             })
                             .small()
                             .ghost()
-                            .tooltip("收藏后置顶显示")
+                            .tooltip(tr!("收藏后置顶显示"))
                             .clicked()
                         {
                             state.favorite = !state.favorite;
@@ -148,22 +148,22 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                     });
                 });
 
-                field(ui, "分组", |ui| {
+                field(ui, tr!("分组"), |ui| {
                     ui.text_input(&mut state.group)
-                        .placeholder("例如：生产 / 开发 / 测试，留空为未分组")
+                        .placeholder(tr!("例如：生产 / 开发 / 测试，留空为未分组"))
                         .w_fill();
                 });
 
                 ui.row().w_fill().gap(12).children(|ui| {
                     ui.column().w_fill().gap(5).children(|ui| {
-                        ui.text("主机地址").text_sm().font_medium();
+                        ui.text(tr!("主机地址")).text_sm().font_medium();
                         ui.text_input(&mut state.host)
-                            .placeholder("example.com 或 192.168.1.10")
+                            .placeholder(tr!("example.com 或 192.168.1.10"))
                             .mono()
                             .w_fill();
                     });
                     ui.column().w(96).gap(5).children(|ui| {
-                        ui.text("端口").text_sm().font_medium();
+                        ui.text(tr!("端口")).text_sm().font_medium();
                         ui.text_input(&mut state.port)
                             .placeholder("22")
                             .mono()
@@ -171,24 +171,24 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                     });
                 });
 
-                field(ui, "用户名", |ui| {
+                field(ui, tr!("用户名"), |ui| {
                     ui.text_input(&mut state.user)
-                        .placeholder("留空则使用当前系统用户")
+                        .placeholder(tr!("留空则使用当前系统用户"))
                         .mono()
                         .w_fill();
                 });
 
-                field(ui, "跳板机（可选）", |ui| {
+                field(ui, tr!("跳板机（可选）"), |ui| {
                     ui.text_input(&mut state.jump)
-                        .placeholder("本启动器中的主机别名，或 user@host:port")
+                        .placeholder(tr!("本启动器中的主机别名，或 user@host:port"))
                         .mono()
                         .w_fill();
                 });
 
-                field(ui, "证书 / 私钥路径", |ui| {
+                field(ui, tr!("证书 / 私钥路径"), |ui| {
                     ui.row().w_fill().gap(8).items_center().children(|ui| {
                         ui.text_input(&mut state.identity)
-                            .placeholder("留空则使用 ssh 默认密钥，例如 ~/.ssh/id_ed25519")
+                            .placeholder(tr!("留空则使用 ssh 默认密钥，例如 ~/.ssh/id_ed25519"))
                             .mono()
                             .w_fill();
                         if ui
@@ -196,12 +196,12 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                             .icon(IconName::FolderOpen)
                             .icon_only()
                             .ghost()
-                            .tooltip("选择私钥文件")
+                            .tooltip(tr!("选择私钥文件"))
                             .clicked()
                         {
                             ui.show_file_dialog(
                                 IDENTITY_FILE_DIALOG,
-                                FileDialog::open_file().title("选择私钥文件"),
+                                FileDialog::open_file().title(tr!("选择私钥文件")),
                             );
                         }
                     });
@@ -212,22 +212,24 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                 }
                 match state.validated_host().map(|h| h.identity_status()) {
                     Ok(IdentityStatus::Missing) => {
-                        ui.text("私钥文件不存在，请检查路径")
+                        ui.text(tr!("私钥文件不存在，请检查路径"))
                             .text_sm()
                             .text_color(danger);
                     }
                     Ok(IdentityStatus::Insecure) => {
-                        ui.text("私钥权限过宽，建议执行 chmod 600")
+                        ui.text(tr!("私钥权限过宽，建议执行 chmod 600"))
                             .text_sm()
                             .text_color(t.warning);
                     }
                     Ok(IdentityStatus::Invalid) => {
-                        ui.text("私钥路径不是有效文件").text_sm().text_color(danger);
+                        ui.text(tr!("私钥路径不是有效文件"))
+                            .text_sm()
+                            .text_color(danger);
                     }
                     _ => {}
                 }
 
-                field(ui, "额外 SSH 参数（可选）", |ui| {
+                field(ui, tr!("额外 SSH 参数（可选）"), |ui| {
                     ui.text_input(&mut state.extra_args)
                         .placeholder("-o ServerAliveInterval=60  -L 8080:localhost:80")
                         .mono()
@@ -235,26 +237,29 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                 });
 
                 ui.separator();
-                ui.text("登录凭证（可选）").text_sm().font_medium().muted();
+                ui.text(tr!("登录凭证（可选）"))
+                    .text_sm()
+                    .font_medium()
+                    .muted();
                 optional_secret_field(
                     ui,
-                    "登录密码",
+                    tr!("登录密码"),
                     &mut state.password,
-                    "留空则连接时输入；填写后自动登录",
+                    tr!("留空则连接时输入；填写后自动登录"),
                 );
                 optional_secret_field(
                     ui,
-                    "私钥口令",
+                    tr!("私钥口令"),
                     &mut state.passphrase,
-                    "仅当私钥已加密时填写",
+                    tr!("仅当私钥已加密时填写"),
                 );
                 if state.has_saved_credentials() {
                     ui.row().w_fill().justify_end().children(|ui| {
                         if ui
-                            .button("清除已保存凭证")
+                            .button(tr!("清除已保存凭证"))
                             .small()
                             .ghost()
-                            .tooltip("清空已保存的密码与私钥口令")
+                            .tooltip(tr!("清空已保存的密码与私钥口令"))
                             .clicked()
                         {
                             state.password = None;
@@ -263,9 +268,9 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                     });
                 }
 
-                field(ui, "备注", |ui| {
+                field(ui, tr!("备注"), |ui| {
                     ui.text_input(&mut state.note)
-                        .placeholder("可选，便于区分用途")
+                        .placeholder(tr!("可选，便于区分用途"))
                         .w_fill();
                 });
 
@@ -279,10 +284,10 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                 .text_sm()
                 .muted();
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                    if ui.button("取消").clicked() {
+                    if ui.button(tr!("取消")).clicked() {
                         ui.close_dialog(EDITOR_DIALOG);
                     }
-                    ui.button("保存").primary().clicked()
+                    ui.button(tr!("保存")).primary().clicked()
                 })
             })
         });

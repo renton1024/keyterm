@@ -77,10 +77,10 @@ pub fn switch_command(name: &str) -> String {
 pub fn validate_session_name(name: &str) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("会话名称不能为空".into());
+        return Err(tr!("会话名称不能为空").into());
     }
     if name.chars().any(|c| c.is_control() || c == '.' || c == ':') {
-        return Err("会话名称不能包含 . 、: 或控制字符".into());
+        return Err(tr!("会话名称不能包含 . 、: 或控制字符").into());
     }
     Ok(())
 }
@@ -89,9 +89,7 @@ pub fn validate_session_name(name: &str) -> Result<(), String> {
 pub fn create_command(name: &str) -> String {
     let q = posix_arg(name.trim());
     let target = format!("={q}");
-    format!(
-        "if command -v tmux >/dev/null 2>&1; then if tmux has-session -t {target} 2>/dev/null; then if [ -n \"$TMUX\" ]; then tmux switch-client -t {target}; else tmux attach-session -t {target}; fi; else if [ -n \"$TMUX\" ]; then tmux new-session -d -s {q} && tmux switch-client -t {target}; else tmux new-session -s {q}; fi; fi; else echo 'tmux 未安装' >&2; fi"
-    )
+    tfn!("if command -v tmux >/dev/null 2>&1; then if tmux has-session -t {target} 2>/dev/null; then if [ -n \"$TMUX\" ]; then tmux switch-client -t {target}; else tmux attach-session -t {target}; fi; else if [ -n \"$TMUX\" ]; then tmux new-session -d -s {q} && tmux switch-client -t {target}; else tmux new-session -s {q}; fi; fi; else echo 'tmux 未安装' >&2; fi", target => target, q => q)
 }
 
 /// 重命名已有会话：目标名用 `=` 前缀精确匹配，新名称为普通参数。
@@ -104,69 +102,73 @@ pub fn rename_command(old: &str, new: &str) -> String {
 }
 
 /// 快捷键速查表：分组标题 + (按键, 说明)。
-pub const CHEAT_SHEET: &[(&str, &[(&str, &str)])] = &[
-    (
-        "会话",
-        &[
-            ("Prefix + d", "脱离当前会话（保持后台运行）"),
-            ("Prefix + s", "列出并选择会话"),
-            ("Prefix + $", "重命名当前会话"),
-            ("Prefix + ( / )", "切换上一个 / 下一个会话"),
-            ("tmux new -s <名>", "新建指定名称的会话"),
-            ("tmux attach -t <名>", "接入已有会话"),
-            ("tmux ls", "列出全部会话"),
-            ("tmux kill-session -t <名>", "关闭指定会话"),
-        ],
-    ),
-    (
-        "窗口",
-        &[
-            ("Prefix + c", "新建窗口"),
-            ("Prefix + ,", "重命名当前窗口"),
-            ("Prefix + w", "以列表选择窗口"),
-            ("Prefix + n / p", "下一个 / 上一个窗口"),
-            ("Prefix + 0..9", "跳转到指定编号窗口"),
-            ("Prefix + &", "关闭当前窗口"),
-        ],
-    ),
-    (
-        "窗格",
-        &[
-            ("Prefix + %", "左右分屏（垂直切分）"),
-            ("Prefix + \"", "上下分屏（水平切分）"),
-            ("Prefix + 方向键", "按方向切换窗格"),
-            ("Prefix + o", "循环切换到下一个窗格"),
-            ("Prefix + q", "显示窗格编号"),
-            ("Prefix + x", "关闭当前窗格"),
-            ("Prefix + z", "最大化 / 还原当前窗格"),
-            ("Prefix + { / }", "与左 / 右窗格交换位置"),
-            ("Prefix + Ctrl+方向键", "调整窗格大小"),
-            ("Prefix + !", "将当前窗格移出为独立窗口"),
-        ],
-    ),
-    (
-        "滚动与复制",
-        &[
-            ("Prefix + [", "进入复制 / 滚动模式"),
-            ("PageUp / PageDown", "向上 / 向下翻页"),
-            ("Space / Enter", "开始选区 / 复制选区"),
-            ("q / Esc", "退出复制模式"),
-            ("Prefix + ]", "粘贴最近一次复制的内容"),
-        ],
-    ),
-    (
-        "其他",
-        &[
-            ("Prefix + ?", "显示 tmux 内置快捷键帮助"),
-            ("Prefix + :", "进入 tmux 命令提示符"),
-            ("Prefix + t", "显示时钟"),
-            ("Prefix + r", "重新加载 tmux.conf"),
-        ],
-    ),
-];
+pub fn cheat_sheet() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+    vec![
+        (
+            tr!("会话"),
+            vec![
+                ("Prefix + d", tr!("脱离当前会话（保持后台运行）")),
+                ("Prefix + s", tr!("列出并选择会话")),
+                ("Prefix + $", tr!("重命名当前会话")),
+                ("Prefix + ( / )", tr!("切换上一个 / 下一个会话")),
+                (tr!("tmux new -s <名>"), tr!("新建指定名称的会话")),
+                (tr!("tmux attach -t <名>"), tr!("接入已有会话")),
+                ("tmux ls", tr!("列出全部会话")),
+                (tr!("tmux kill-session -t <名>"), tr!("关闭指定会话")),
+            ],
+        ),
+        (
+            tr!("窗口"),
+            vec![
+                ("Prefix + c", tr!("新建窗口")),
+                ("Prefix + ,", tr!("重命名当前窗口")),
+                ("Prefix + w", tr!("以列表选择窗口")),
+                ("Prefix + n / p", tr!("下一个 / 上一个窗口")),
+                ("Prefix + 0..9", tr!("跳转到指定编号窗口")),
+                ("Prefix + &", tr!("关闭当前窗口")),
+            ],
+        ),
+        (
+            tr!("窗格"),
+            vec![
+                ("Prefix + %", tr!("左右分屏（垂直切分）")),
+                ("Prefix + \"", tr!("上下分屏（水平切分）")),
+                (tr!("Prefix + 方向键"), tr!("按方向切换窗格")),
+                ("Prefix + o", tr!("循环切换到下一个窗格")),
+                ("Prefix + q", tr!("显示窗格编号")),
+                ("Prefix + x", tr!("关闭当前窗格")),
+                ("Prefix + z", tr!("最大化 / 还原当前窗格")),
+                ("Prefix + { / }", tr!("与左 / 右窗格交换位置")),
+                (tr!("Prefix + Ctrl+方向键"), tr!("调整窗格大小")),
+                ("Prefix + !", tr!("将当前窗格移出为独立窗口")),
+            ],
+        ),
+        (
+            tr!("滚动与复制"),
+            vec![
+                ("Prefix + [", tr!("进入复制 / 滚动模式")),
+                ("PageUp / PageDown", tr!("向上 / 向下翻页")),
+                ("Space / Enter", tr!("开始选区 / 复制选区")),
+                ("q / Esc", tr!("退出复制模式")),
+                ("Prefix + ]", tr!("粘贴最近一次复制的内容")),
+            ],
+        ),
+        (
+            tr!("其他"),
+            vec![
+                ("Prefix + ?", tr!("显示 tmux 内置快捷键帮助")),
+                ("Prefix + :", tr!("进入 tmux 命令提示符")),
+                ("Prefix + t", tr!("显示时钟")),
+                ("Prefix + r", tr!("重新加载 tmux.conf")),
+            ],
+        ),
+    ]
+}
 
 /// 默认前缀键提示。
-pub const PREFIX_HINT: &str = "Prefix 默认为 Ctrl+B（若配置过 set -g prefix C-a，则为 Ctrl+A）";
+pub fn prefix_hint() -> &'static str {
+    tr!("Prefix 默认为 Ctrl+B（若配置过 set -g prefix C-a，则为 Ctrl+A）")
+}
 
 #[cfg(test)]
 mod tests {
@@ -219,7 +221,7 @@ mod tests {
 
     #[test]
     fn cheat_sheet_covers_core_groups() {
-        assert_eq!(CHEAT_SHEET.len(), 5);
-        assert!(CHEAT_SHEET.iter().all(|(_, items)| !items.is_empty()));
+        assert_eq!(cheat_sheet().len(), 5);
+        assert!(cheat_sheet().iter().all(|(_, items)| !items.is_empty()));
     }
 }

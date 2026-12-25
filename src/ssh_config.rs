@@ -16,21 +16,21 @@ pub fn default_path() -> Option<PathBuf> {
 
 /// 读取并解析 `~/.ssh/config`，返回 (可导入主机, 跳过数量)。
 pub fn load_from_home() -> Result<(Vec<Host>, usize), String> {
-    let path = default_path().ok_or_else(|| "未找到用户主目录".to_string())?;
+    let path = default_path().ok_or_else(|| tr!("未找到用户主目录").to_string())?;
     if !path.exists() {
-        return Err(format!("未找到 {}，无需导入", path.display()));
+        return Err(tf!("未找到 {}，无需导入", path.display()));
     }
     load_from(&path)
 }
 
 /// 从指定 OpenSSH 配置文件读取并解析主机，正确处理 `Include`、`Match` 与默认段。
 pub fn load_from(path: &Path) -> Result<(Vec<Host>, usize), String> {
-    let file =
-        std::fs::File::open(path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
+    let file = std::fs::File::open(path)
+        .map_err(|e| tfn!("读取 {} 失败: {e}", e => e ; path.display()))?;
     let mut reader = BufReader::new(file);
     let ssh_config = SshConfig::default()
         .parse(&mut reader, ParseRule::ALLOW_UNKNOWN_FIELDS)
-        .map_err(|e| format!("解析 {} 失败: {e}", path.display()))?;
+        .map_err(|e| tfn!("解析 {} 失败: {e}", e => e ; path.display()))?;
     Ok(from_ssh_config(&ssh_config))
 }
 

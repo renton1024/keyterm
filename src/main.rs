@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod app;
 mod config;
 mod embedded;
@@ -46,7 +48,7 @@ fn main() -> Result<(), cpui::Error> {
         }
         [a] if a == "--list" => {
             match config::load() {
-                Ok(cfg) if cfg.hosts.is_empty() => println!("尚未保存任何主机"),
+                Ok(cfg) if cfg.hosts.is_empty() => println!("{}", tr!("尚未保存任何主机")),
                 Ok(cfg) => {
                     let mut hosts = cfg.hosts;
                     hosts.sort_by_key(|a| std::cmp::Reverse(a.favorite));
@@ -59,7 +61,7 @@ fn main() -> Result<(), cpui::Error> {
                     }
                 }
                 Err(err) => {
-                    eprintln!("读取配置失败: {err}");
+                    eprintln!("{}", tf!("读取配置失败: {}", err));
                     std::process::exit(1);
                 }
             }
@@ -68,7 +70,7 @@ fn main() -> Result<(), cpui::Error> {
         [query] => single_instance_or_forward(Some(query)),
         [] => single_instance_or_forward(None),
         _ => {
-            eprintln!("参数过多\n{USAGE}");
+            eprintln!("{}", tr!("参数过多\n{USAGE}"));
             std::process::exit(2);
         }
     }
@@ -82,9 +84,12 @@ fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
             None => IpcCommand::Activate,
         };
         if ipc::send(&cmd) {
-            println!("已唤起运行中的 Keyterm");
+            println!("{}", tr!("已唤起运行中的 Keyterm"));
         } else {
-            eprintln!("已有实例在运行，但无法与之通信；请关闭旧窗口后重试");
+            eprintln!(
+                "{}",
+                tr!("已有实例在运行，但无法与之通信；请关闭旧窗口后重试")
+            );
         }
         return Ok(());
     };
@@ -97,7 +102,9 @@ fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
         AppearanceMode::Dark => Appearance::Dark,
     };
     let (light, dark) = themes();
+    let locale = i18n::init(settings.language);
     let mut options = Options::new("Keyterm")
+        .locale(locale)
         .icon(icon::app_icon())
         .size(1040, 640)
         .min_size(820, 520)

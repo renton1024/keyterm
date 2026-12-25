@@ -67,11 +67,11 @@ pub fn show_sessions(
     let mut close = false;
 
     ui.dialog(TMUX_SESSIONS_DIALOG)
-        .title("tmux 会话")
+        .title(tr!("tmux 会话"))
         .children(|ui| {
             ui.column().w_fill().gap(12).children(|ui| {
                 ui.column().w_fill().gap(3).children(|ui| {
-                    ui.text("切换远端 tmux 会话").font_semibold();
+                    ui.text(tr!("切换远端 tmux 会话")).font_semibold();
                     ui.text(&state.host_label).text_sm().mono().muted();
                 });
 
@@ -80,17 +80,17 @@ pub fn show_sessions(
                     .max_h(300)
                     .children(|ui| match sessions {
                         None => {
-                            ui.text("正在读取远端 tmux 会话…").text_sm().muted();
+                            ui.text(tr!("正在读取远端 tmux 会话…")).text_sm().muted();
                         }
                         Some(list) => {
                             if let Some(err) = error {
                                 let danger = ui.theme().danger;
-                                ui.text(format!("读取会话失败：{err}"))
+                                ui.text(tfn!("读取会话失败：{err}", err => err))
                                     .text_sm()
                                     .text_color(danger);
                             }
                             if list.is_empty() {
-                                ui.text("远端暂无 tmux 会话，可点击下方「新建会话」启动")
+                                ui.text(tr!("远端暂无 tmux 会话，可点击下方「新建会话」启动"))
                                     .text_sm()
                                     .muted();
                             } else {
@@ -106,9 +106,9 @@ pub fn show_sessions(
                                                 action = TmuxAction::Switch(session.name.clone());
                                             }
                                             if session.attached {
-                                                ui.badge("已连接").success();
+                                                ui.badge(tr!("已连接")).success();
                                             }
-                                            ui.text(format!("{} 窗口", session.windows))
+                                            ui.text(tf!("{} 窗口", session.windows))
                                                 .text_sm()
                                                 .muted();
                                             if ui
@@ -116,7 +116,7 @@ pub fn show_sessions(
                                                 .icon(IconName::Edit)
                                                 .icon_only()
                                                 .ghost()
-                                                .tooltip("重命名会话")
+                                                .tooltip(tr!("重命名会话"))
                                                 .clicked()
                                             {
                                                 action =
@@ -129,16 +129,20 @@ pub fn show_sessions(
                         }
                     });
 
-                ui.text(tmux::PREFIX_HINT).text_sm().muted();
+                ui.text(tmux::prefix_hint()).text_sm().muted();
 
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                    if ui.button("刷新").icon(IconName::Refresh).clicked() {
+                    if ui.button(tr!("刷新")).icon(IconName::Refresh).clicked() {
                         action = TmuxAction::Refresh;
                     }
-                    if ui.button("新建会话").icon(IconName::PlusCircle).clicked() {
+                    if ui
+                        .button(tr!("新建会话"))
+                        .icon(IconName::PlusCircle)
+                        .clicked()
+                    {
                         action = TmuxAction::BeginCreate;
                     }
-                    close = ui.button("关闭").clicked();
+                    close = ui.button(tr!("关闭")).clicked();
                 });
             })
         });
@@ -158,15 +162,15 @@ pub fn show_create(ui: &mut Ui<'_>, state: &mut TmuxState) -> TmuxFormAction {
     let mut cancel = false;
 
     ui.dialog(TMUX_CREATE_DIALOG)
-        .title("新建 tmux 会话")
+        .title(tr!("新建 tmux 会话"))
         .children(|ui| {
             ui.column().w_fill().gap(14).children(|ui| {
-                ui.text("会话名称").font_semibold();
+                ui.text(tr!("会话名称")).font_semibold();
                 ui.text(&state.host_label).text_sm().mono().muted();
                 ui.column().w_fill().gap(5).children(|ui| {
-                    ui.text("会话名称").text_sm().font_medium();
+                    ui.text(tr!("会话名称")).text_sm().font_medium();
                     ui.text_input(&mut state.create_name)
-                        .placeholder("例如：dev、logs、work")
+                        .placeholder(tr!("例如：dev、logs、work"))
                         .mono()
                         .w_fill()
                         .autofocus();
@@ -177,13 +181,16 @@ pub fn show_create(ui: &mut Ui<'_>, state: &mut TmuxState) -> TmuxFormAction {
                     let danger = ui.theme().danger;
                     ui.text(err).text_sm().text_color(danger);
                 } else {
-                    ui.text("名称不能包含 . 或 :；若同名会话已存在将直接接入")
+                    ui.text(tr!("名称不能包含 . 或 :；若同名会话已存在将直接接入"))
                         .text_sm()
                         .muted();
                 }
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                    cancel = ui.button("取消").clicked();
-                    submit = ui.button("创建并进入").icon(IconName::PlusCircle).clicked();
+                    cancel = ui.button(tr!("取消")).clicked();
+                    submit = ui
+                        .button(tr!("创建并进入"))
+                        .icon(IconName::PlusCircle)
+                        .clicked();
                 });
             })
         });
@@ -218,17 +225,17 @@ pub fn show_rename(ui: &mut Ui<'_>, state: &mut TmuxState) -> TmuxFormAction {
     let mut cancel = false;
 
     ui.dialog(TMUX_RENAME_DIALOG)
-        .title("重命名 tmux 会话")
+        .title(tr!("重命名 tmux 会话"))
         .children(|ui| {
             ui.column().w_fill().gap(14).children(|ui| {
                 ui.column().w_fill().gap(5).children(|ui| {
-                    ui.text("原名称").text_sm().font_medium();
+                    ui.text(tr!("原名称")).text_sm().font_medium();
                     ui.text(&state.rename_old).text_sm().mono().muted();
                 });
                 ui.column().w_fill().gap(5).children(|ui| {
-                    ui.text("新名称").text_sm().font_medium();
+                    ui.text(tr!("新名称")).text_sm().font_medium();
                     ui.text_input(&mut state.rename_new)
-                        .placeholder("输入新的会话名称")
+                        .placeholder(tr!("输入新的会话名称"))
                         .mono()
                         .w_fill()
                         .autofocus();
@@ -239,11 +246,11 @@ pub fn show_rename(ui: &mut Ui<'_>, state: &mut TmuxState) -> TmuxFormAction {
                     let danger = ui.theme().danger;
                     ui.text(err).text_sm().text_color(danger);
                 } else {
-                    ui.text("名称不能包含 . 或 :").text_sm().muted();
+                    ui.text(tr!("名称不能包含 . 或 :")).text_sm().muted();
                 }
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                    cancel = ui.button("取消").clicked();
-                    submit = ui.button("保存").icon(IconName::Edit).clicked();
+                    cancel = ui.button(tr!("取消")).clicked();
+                    submit = ui.button(tr!("保存")).icon(IconName::Edit).clicked();
                 });
             })
         });
@@ -282,19 +289,19 @@ pub fn show_keys(ui: &mut Ui<'_>) -> bool {
     }
     let mut close = false;
     ui.dialog(TMUX_KEYS_DIALOG)
-        .title("tmux 快捷键速查")
+        .title(tr!("tmux 快捷键速查"))
         .children(|ui| {
             ui.column().w_fill().gap(12).children(|ui| {
-                ui.text(tmux::PREFIX_HINT).text_sm().muted();
+                ui.text(tmux::prefix_hint()).text_sm().muted();
                 ui.scroll().w_fill().max_h(440).children(|ui| {
                     ui.column().w_fill().gap(12).children(|ui| {
-                        for (group, items) in tmux::CHEAT_SHEET {
+                        for (group, items) in tmux::cheat_sheet() {
                             ui.column().w_fill().gap(5).children(|ui| {
-                                ui.text(*group).font_semibold();
-                                for (keys, description) in *items {
+                                ui.text(group).font_semibold();
+                                for (keys, description) in items {
                                     ui.row().w_fill().items_center().gap(10).children(|ui| {
-                                        ui.text(*keys).text_sm().mono().w(180).font_medium();
-                                        ui.text(*description).text_sm().muted().w_fill();
+                                        ui.text(keys).text_sm().mono().w(180).font_medium();
+                                        ui.text(description).text_sm().muted().w_fill();
                                     });
                                 }
                             });
@@ -302,7 +309,7 @@ pub fn show_keys(ui: &mut Ui<'_>) -> bool {
                     })
                 });
                 ui.row().w_fill().justify_end().children(|ui| {
-                    close = ui.button("关闭").clicked();
+                    close = ui.button(tr!("关闭")).clicked();
                 });
             })
         });

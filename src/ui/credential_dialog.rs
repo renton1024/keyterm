@@ -39,7 +39,7 @@ pub fn show(ui: &mut Ui<'_>, state: &mut CredentialState) -> Action {
     let mut cancel = false;
 
     ui.dialog(CREDENTIAL_DIALOG)
-        .title("连接凭证")
+        .title(tr!("连接凭证"))
         .children(|ui| {
             ui.column().w_fill().gap(12).children(|ui| {
                 ui.column().w_fill().gap(3).children(|ui| {
@@ -51,41 +51,41 @@ pub fn show(ui: &mut Ui<'_>, state: &mut CredentialState) -> Action {
                 });
 
                 ui.column().w_fill().gap(5).children(|ui| {
-                    ui.text("登录密码").text_sm().font_medium();
+                    ui.text(tr!("登录密码")).text_sm().font_medium();
                     ui.text_input(&mut state.password)
                         .password()
                         .revealable()
                         .autofocus()
                         .w_fill()
-                        .placeholder("留空则使用私钥 / ssh-agent 认证");
+                        .placeholder(tr!("留空则使用私钥 / ssh-agent 认证"));
                 });
 
                 if !host.identity.trim().is_empty() {
                     ui.column().w_fill().gap(5).children(|ui| {
-                        ui.text("私钥口令（可选）").text_sm().font_medium();
+                        ui.text(tr!("私钥口令（可选）")).text_sm().font_medium();
                         ui.text_input(&mut state.passphrase)
                             .password()
                             .revealable()
                             .w_fill()
-                            .placeholder("仅当私钥已加密时填写");
+                            .placeholder(tr!("仅当私钥已加密时填写"));
                     });
                 }
 
                 ui.checkbox(
                     &mut state.remember,
-                    "记住密码与私钥口令（明文保存到当前配置文件，下次自动登录）",
+                    tr!("记住密码与私钥口令（明文保存到当前配置文件，下次自动登录）"),
                 );
                 ui.text(if state.remember {
-                    "勾选内容将明文写入当前主机配置文件；可在主机编辑中随时清除。"
+                    tr!("勾选内容将明文写入当前主机配置文件；可在主机编辑中随时清除。")
                 } else {
-                    "密码与口令仅用于本次连接，不会保存到配置文件。"
+                    tr!("密码与口令仅用于本次连接，不会保存到配置文件。")
                 })
                 .text_sm()
                 .muted();
 
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                    cancel = ui.button("取消").clicked();
-                    submit = ui.button("连接").primary().clicked();
+                    cancel = ui.button(tr!("取消")).clicked();
+                    submit = ui.button(tr!("连接")).primary().clicked();
                 });
             })
         });

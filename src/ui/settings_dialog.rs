@@ -6,6 +6,7 @@ use crate::config::{
     AppearanceMode, ConnectionMode, MonoFont, Settings, TerminalChoice, TextScaleMode, UiFont,
 };
 use crate::embedded::history::HistorySource;
+use crate::i18n::{self, Language};
 
 use super::{
     Action, CONFIG_FILE_DIALOG, EXPORT_FILE_DIALOG, IMPORT_FILE_DIALOG, SETTINGS_DIALOG,
@@ -31,15 +32,15 @@ pub fn show(
     let mut action = Action::None;
 
     ui.dialog(SETTINGS_DIALOG)
-        .title("设置与数据")
+        .title(tr!("设置与数据"))
         .children(|ui| {
             ui.column().w_fill().gap(14).children(|ui| {
                 // 分组导航
                 ui.row().w_fill().gap(6).children(|ui| {
                     for (value, label) in [
-                        (SettingsTab::Appearance, "外观与字体"),
-                        (SettingsTab::Connection, "连接"),
-                        (SettingsTab::Config, "配置与数据"),
+                        (SettingsTab::Appearance, tr!("外观与字体")),
+                        (SettingsTab::Connection, tr!("连接")),
+                        (SettingsTab::Config, tr!("配置与数据")),
                     ] {
                         let mut btn = ui.button(label);
                         if *tab == value {
@@ -62,7 +63,7 @@ pub fn show(
 
                 ui.separator();
                 ui.row().w_fill().justify_end().children(|ui| {
-                    if ui.button("完成").primary().clicked() {
+                    if ui.button(tr!("完成")).primary().clicked() {
                         ui.close_dialog(SETTINGS_DIALOG);
                     }
                 })
@@ -87,26 +88,26 @@ pub fn show(
 
 fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action) {
     let appearance_options = [
-        (AppearanceMode::System, "跟随系统"),
-        (AppearanceMode::Light, "浅色"),
-        (AppearanceMode::Dark, "深色"),
+        (AppearanceMode::System, tr!("跟随系统")),
+        (AppearanceMode::Light, tr!("浅色")),
+        (AppearanceMode::Dark, tr!("深色")),
     ];
     let scale_options = [
-        (TextScaleMode::System, "系统文字大小"),
-        (TextScaleMode::Compact, "紧凑（90%）"),
-        (TextScaleMode::Normal, "标准（100%）"),
-        (TextScaleMode::Large, "大号（115%）"),
-        (TextScaleMode::ExtraLarge, "特大（130%）"),
+        (TextScaleMode::System, tr!("系统文字大小")),
+        (TextScaleMode::Compact, tr!("紧凑（90%）")),
+        (TextScaleMode::Normal, tr!("标准（100%）")),
+        (TextScaleMode::Large, tr!("大号（115%）")),
+        (TextScaleMode::ExtraLarge, tr!("特大（130%）")),
     ];
     let ui_font_options = [
-        (UiFont::System, "系统默认"),
-        (UiFont::PingFang, "苹方 / PingFang SC"),
+        (UiFont::System, tr!("系统默认")),
+        (UiFont::PingFang, tr!("苹方 / PingFang SC")),
         (UiFont::SFPro, "SF Pro Text"),
         (UiFont::HelveticaNeue, "Helvetica Neue"),
         (UiFont::Arial, "Arial"),
     ];
     let mono_font_options = [
-        (MonoFont::System, "系统默认"),
+        (MonoFont::System, tr!("系统默认")),
         (MonoFont::Menlo, "Menlo"),
         (MonoFont::SFMono, "SF Mono"),
         (MonoFont::Monaco, "Monaco"),
@@ -116,8 +117,29 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
         (MonoFont::DejaVuSansMono, "DejaVu Sans Mono"),
     ];
 
-    ui.text("外观").text_sm().font_medium().muted();
-    labeled(ui, "主题外观", |ui| {
+    let language_options = [
+        (Language::System, Language::System.label()),
+        (Language::ZhCn, Language::ZhCn.label()),
+        (Language::ZhTw, Language::ZhTw.label()),
+        (Language::En, Language::En.label()),
+        (Language::Ja, Language::Ja.label()),
+        (Language::Ko, Language::Ko.label()),
+    ];
+    ui.text(tr!("语言")).text_sm().font_medium().muted();
+    labeled(ui, tr!("界面语言"), |ui| {
+        if ui
+            .select(&mut settings.language, &language_options)
+            .w(170)
+            .changed()
+        {
+            let locale = i18n::set(settings.language);
+            ui.set_locale(locale);
+            *action = Action::SaveSettings(settings.clone());
+        }
+    });
+
+    ui.text(tr!("外观")).text_sm().font_medium().muted();
+    labeled(ui, tr!("主题外观"), |ui| {
         if ui
             .select(&mut settings.appearance, &appearance_options)
             .w(170)
@@ -127,7 +149,7 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    labeled(ui, "界面文字大小", |ui| {
+    labeled(ui, tr!("界面文字大小"), |ui| {
         if ui
             .select(&mut settings.text_scale, &scale_options)
             .w(170)
@@ -137,7 +159,7 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    labeled(ui, "界面缩放", |ui| {
+    labeled(ui, tr!("界面缩放"), |ui| {
         ui.row().w_fill().items_center().gap(10).children(|ui| {
             if ui
                 .slider(&mut settings.ui_zoom, 0.85..=1.25)
@@ -154,8 +176,8 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
     });
 
     ui.separator();
-    ui.text("字体").text_sm().font_medium().muted();
-    labeled(ui, "界面字体", |ui| {
+    ui.text(tr!("字体")).text_sm().font_medium().muted();
+    labeled(ui, tr!("界面字体"), |ui| {
         if ui
             .select(&mut settings.ui_font, &ui_font_options)
             .w(190)
@@ -164,7 +186,7 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    labeled(ui, "终端等宽字体", |ui| {
+    labeled(ui, tr!("终端等宽字体"), |ui| {
         if ui
             .select(&mut settings.mono_font, &mono_font_options)
             .w(190)
@@ -173,7 +195,7 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    labeled(ui, "终端字号", |ui| {
+    labeled(ui, tr!("终端字号"), |ui| {
         ui.row().w_fill().items_center().gap(10).children(|ui| {
             if ui
                 .slider(&mut settings.terminal_font_size, 9.0..=24.0)
@@ -187,10 +209,10 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
                 .text_sm();
             if settings.terminal_font_size != crate::embedded::terminal::DEFAULT_FONT_SIZE
                 && ui
-                    .button("恢复默认")
+                    .button(tr!("恢复默认"))
                     .icon(IconName::RotateCcw)
                     .ghost()
-                    .tooltip("恢复默认终端字号（⌘0）")
+                    .tooltip(tr!("恢复默认终端字号（⌘0）"))
                     .clicked()
             {
                 reset_font_size(settings);
@@ -208,7 +230,12 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
 }
 
 fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action) {
-    let timeout_options = [(0usize, "5 秒"), (1, "10 秒"), (2, "20 秒"), (3, "30 秒")];
+    let timeout_options = [
+        (0usize, tr!("5 秒")),
+        (1, tr!("10 秒")),
+        (2, tr!("20 秒")),
+        (3, tr!("30 秒")),
+    ];
     let mut timeout_index = match settings.connect_timeout {
         5 => 0,
         20 => 2,
@@ -216,13 +243,13 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
         _ => 1,
     };
     let mode_options = [
-        (ConnectionMode::Embedded, "内置客户端（内嵌终端）"),
-        (ConnectionMode::SystemTerminal, "系统终端 + ssh 命令"),
+        (ConnectionMode::Embedded, tr!("内置客户端（内嵌终端）")),
+        (ConnectionMode::SystemTerminal, tr!("系统终端 + ssh 命令")),
     ];
     let terminal_options = terminal_options();
 
-    ui.text("SSH 连接").text_sm().font_medium().muted();
-    labeled(ui, "连接方式", |ui| {
+    ui.text(tr!("SSH 连接")).text_sm().font_medium().muted();
+    labeled(ui, tr!("连接方式"), |ui| {
         if ui
             .select(&mut settings.connection_mode, &mode_options)
             .w(210)
@@ -231,7 +258,7 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    labeled(ui, "SSH 连接超时", |ui| {
+    labeled(ui, tr!("SSH 连接超时"), |ui| {
         if ui
             .select(&mut timeout_index, &timeout_options)
             .w(150)
@@ -246,7 +273,7 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    labeled(ui, "终端程序", |ui| {
+    labeled(ui, tr!("终端程序"), |ui| {
         if ui
             .select(&mut settings.terminal, &terminal_options)
             .w(170)
@@ -259,28 +286,28 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
     let auto_probe_before = settings.auto_probe;
     ui.checkbox(
         &mut settings.auto_probe,
-        "自动探测延迟（启动与每 30 秒刷新）",
+        tr!("自动探测延迟（启动与每 30 秒刷新）"),
     );
     if settings.auto_probe != auto_probe_before {
         *action = Action::SaveSettings(settings.clone());
     }
 
     ui.separator();
-    ui.text("历史命令提示").text_sm().font_medium().muted();
+    ui.text(tr!("历史命令提示")).text_sm().font_medium().muted();
     let suggest_before = settings.history_suggest;
     ui.checkbox(
         &mut settings.history_suggest,
-        "输入命令时自动提示历史命令（灰色预览）",
+        tr!("输入命令时自动提示历史命令（灰色预览）"),
     );
     if settings.history_suggest != suggest_before {
         *action = Action::SaveSettings(settings.clone());
     }
     let source_options = [
-        (HistorySource::Both, "本机 + 远端主机"),
-        (HistorySource::Local, "仅本机历史文件"),
-        (HistorySource::Remote, "仅远端主机历史"),
+        (HistorySource::Both, tr!("本机 + 远端主机")),
+        (HistorySource::Local, tr!("仅本机历史文件")),
+        (HistorySource::Remote, tr!("仅远端主机历史")),
     ];
-    labeled(ui, "历史来源", |ui| {
+    labeled(ui, tr!("历史来源"), |ui| {
         if ui
             .select(&mut settings.history_source, &source_options)
             .w(190)
@@ -298,16 +325,16 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
     .muted();
 
     ui.separator();
-    ui.text("快捷键").text_sm().font_medium().muted();
+    ui.text(tr!("快捷键")).text_sm().font_medium().muted();
     for (keys, desc) in [
-        ("⌘N / ⌘E / ⌘⌫", "新增 / 编辑 / 删除主机"),
-        ("⌘F / ⌘R", "搜索主机 / 刷新延迟"),
-        ("⌘C / ⌘,", "复制 ssh 命令 / 打开设置"),
-        ("⌘0", "恢复终端默认字号"),
-        ("⌘W", "关闭当前终端会话"),
-        ("↑↓ / Tab / →", "选择并接受历史命令提示"),
-        ("Esc", "暂时收起历史候选框"),
-        ("↑↓ / 回车", "在主机树中浏览与连接"),
+        ("⌘N / ⌘E / ⌘⌫", tr!("新增 / 编辑 / 删除主机")),
+        ("⌘F / ⌘R", tr!("搜索主机 / 刷新延迟")),
+        ("⌘C / ⌘,", tr!("复制 ssh 命令 / 打开设置")),
+        ("⌘0", tr!("恢复终端默认字号")),
+        ("⌘W", tr!("关闭当前终端会话")),
+        ("↑↓ / Tab / →", tr!("选择并接受历史命令提示")),
+        ("Esc", tr!("暂时收起历史候选框")),
+        (tr!("↑↓ / 回车"), tr!("在主机树中浏览与连接")),
     ] {
         ui.row().w_fill().gap(12).children(|ui| {
             ui.text(keys).text_sm().font_medium().w(130);
@@ -323,7 +350,7 @@ fn config_tab(
     has_ssh_config: bool,
     action: &mut Action,
 ) {
-    ui.text("当前加载的主机配置文件")
+    ui.text(tr!("当前加载的主机配置文件"))
         .text_sm()
         .font_medium()
         .muted();
@@ -338,19 +365,19 @@ fn config_tab(
 
     ui.row().w_fill().gap(8).children(|ui| {
         if ui
-            .button("加载其他配置…")
+            .button(tr!("加载其他配置…"))
             .icon(IconName::FolderOpen)
             .clicked()
         {
             ui.show_file_dialog(
                 CONFIG_FILE_DIALOG,
                 FileDialog::open_file()
-                    .title("加载主机配置文件")
+                    .title(tr!("加载主机配置文件"))
                     .filter("JSON", &["json"]),
             );
         }
         if ui
-            .button("打开所在目录")
+            .button(tr!("打开所在目录"))
             .icon(IconName::ExternalLink)
             .ghost()
             .clicked()
@@ -359,7 +386,7 @@ fn config_tab(
         }
         if settings.config_file.is_some()
             && ui
-                .button("恢复默认配置")
+                .button(tr!("恢复默认配置"))
                 .icon(IconName::RotateCcw)
                 .ghost()
                 .clicked()
@@ -367,59 +394,67 @@ fn config_tab(
             *action = Action::ResetDefaultConfig;
         }
     });
-    ui.text("加载其他配置会切换当前生效的主机文件，之后的增删改都会写回该文件；设置始终保存在默认目录。")
-        .text_sm()
-        .muted();
+    ui.text(tr!(
+        "加载其他配置会切换当前生效的主机文件，之后的增删改都会写回该文件；设置始终保存在默认目录。"
+    ))
+    .text_sm()
+    .muted();
 
     ui.separator();
-    ui.text("导入与导出").text_sm().font_medium().muted();
+    ui.text(tr!("导入与导出")).text_sm().font_medium().muted();
 
     ui.row().w_fill().gap(8).children(|ui| {
         if ui
-            .button("导入 ~/.ssh/config")
+            .button(tr!("导入 ~/.ssh/config"))
             .icon(IconName::FileConfig)
             .disabled(!has_ssh_config)
             .tooltip(if has_ssh_config {
-                "只读解析并合并本机 OpenSSH 配置"
+                tr!("只读解析并合并本机 OpenSSH 配置")
             } else {
-                "未找到 ~/.ssh/config"
+                tr!("未找到 ~/.ssh/config")
             })
             .clicked()
         {
             *action = Action::ImportSshConfig;
         }
         if ui
-            .button("导入其他 SSH 配置…")
+            .button(tr!("导入其他 SSH 配置…"))
             .icon(IconName::FolderOpen)
             .ghost()
             .clicked()
         {
             ui.show_file_dialog(
                 SSH_CONFIG_FILE_DIALOG,
-                FileDialog::open_file().title("导入 OpenSSH 配置文件"),
+                FileDialog::open_file().title(tr!("导入 OpenSSH 配置文件")),
             );
         }
-        if ui.button("导入 JSON").icon(IconName::Upload).clicked() {
+        if ui.button(tr!("导入 JSON")).icon(IconName::Upload).clicked() {
             ui.show_file_dialog(
                 IMPORT_FILE_DIALOG,
                 FileDialog::open_file()
-                    .title("导入主机配置")
+                    .title(tr!("导入主机配置"))
                     .filter("JSON", &["json"]),
             );
         }
-        if ui.button("导出 JSON").icon(IconName::Download).clicked() {
+        if ui
+            .button(tr!("导出 JSON"))
+            .icon(IconName::Download)
+            .clicked()
+        {
             ui.show_file_dialog(
                 EXPORT_FILE_DIALOG,
                 FileDialog::save_file()
-                    .title("导出主机配置")
+                    .title(tr!("导出主机配置"))
                     .file_name("hosts.json")
                     .filter("JSON", &["json"]),
             );
         }
     });
-    ui.text("导入时按「地址 + 端口 + 用户名」自动去重；每次保存会自动保留 .bak 备份。")
-        .text_sm()
-        .muted();
+    ui.text(tr!(
+        "导入时按「地址 + 端口 + 用户名」自动去重；每次保存会自动保留 .bak 备份。"
+    ))
+    .text_sm()
+    .muted();
 }
 
 pub(crate) fn apply_appearance(ui: &mut Ui<'_>, settings: &Settings) {
@@ -466,16 +501,16 @@ fn terminal_options() -> Vec<(TerminalChoice, &'static str)> {
     #[cfg(target_os = "macos")]
     {
         vec![
-            (TerminalChoice::Auto, "Terminal.app（默认）"),
+            (TerminalChoice::Auto, tr!("Terminal.app（默认）")),
             (TerminalChoice::TerminalApp, "Terminal.app"),
-            (TerminalChoice::Iterm2, "iTerm2（需授权）"),
+            (TerminalChoice::Iterm2, tr!("iTerm2（需授权）")),
         ]
     }
     #[cfg(target_os = "windows")]
     {
         vec![
-            (TerminalChoice::Auto, "系统默认"),
-            (TerminalChoice::Cmd, "命令提示符"),
+            (TerminalChoice::Auto, tr!("系统默认")),
+            (TerminalChoice::Cmd, tr!("命令提示符")),
             (TerminalChoice::Powershell, "PowerShell"),
             (TerminalChoice::WindowsTerminal, "Windows Terminal"),
         ]
@@ -483,7 +518,7 @@ fn terminal_options() -> Vec<(TerminalChoice, &'static str)> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         vec![
-            (TerminalChoice::Auto, "自动探测"),
+            (TerminalChoice::Auto, tr!("自动探测")),
             (TerminalChoice::GnomeTerminal, "GNOME Terminal"),
             (TerminalChoice::Konsole, "Konsole"),
             (TerminalChoice::Xterm, "xterm"),
@@ -491,6 +526,6 @@ fn terminal_options() -> Vec<(TerminalChoice, &'static str)> {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
     {
-        vec![(TerminalChoice::Auto, "系统默认")]
+        vec![(TerminalChoice::Auto, tr!("系统默认"))]
     }
 }

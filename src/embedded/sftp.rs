@@ -109,7 +109,7 @@ pub async fn upload(
     let files = collect_files(&request.paths);
     if files.is_empty() {
         let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
-            "没有找到可上传的文件或文件夹".into(),
+            tr!("没有找到可上传的文件或文件夹").into(),
         )));
         return;
     }
@@ -122,24 +122,24 @@ pub async fn upload(
     let channel = match session.channel_open_session().await {
         Ok(channel) => channel,
         Err(err) => {
-            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                "打开 SFTP 通道失败：{err}"
-            ))));
+            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                tfn!("打开 SFTP 通道失败：{err}", err => err),
+            )));
             return;
         }
     };
     if let Err(err) = channel.request_subsystem(true, "sftp").await {
-        let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-            "启动 SFTP 子系统失败（服务器可能未开启 sftp）：{err}"
-        ))));
+        let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+            tfn!("启动 SFTP 子系统失败（服务器可能未开启 sftp）：{err}", err => err),
+        )));
         return;
     }
     let sftp = match SftpSession::new(channel.into_stream()).await {
         Ok(sftp) => sftp,
         Err(err) => {
-            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                "初始化 SFTP 会话失败：{err}"
-            ))));
+            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                tfn!("初始化 SFTP 会话失败：{err}", err => err),
+            )));
             return;
         }
     };
@@ -150,9 +150,9 @@ pub async fn upload(
         request.remote_dir.trim().to_string()
     };
     if let Err(err) = sftp.canonicalize(&base).await {
-        let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-            "远端目录「{base}」不存在或不可访问：{err}"
-        ))));
+        let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+            tfn!("远端目录「{base}」不存在或不可访问：{err}", base => base, err => err),
+        )));
         let _ = sftp.close().await;
         return;
     }
@@ -164,19 +164,18 @@ pub async fn upload(
         if let Some(parent) = remote.rsplit_once('/').map(|(p, _)| p)
             && let Err(err) = ensure_dir(&sftp, parent).await
         {
-            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                "创建远端目录「{parent}」失败：{err}"
-            ))));
+            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                tfn!("创建远端目录「{parent}」失败：{err}", parent => parent, err => err),
+            )));
             let _ = sftp.close().await;
             return;
         }
         let mut source = match tokio::fs::File::open(local).await {
             Ok(file) => file,
             Err(err) => {
-                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                    "读取本地文件「{}」失败：{err}",
-                    local.display()
-                ))));
+                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                    tfn!("读取本地文件「{}」失败：{err}", err => err ; local.display()),
+                )));
                 let _ = sftp.close().await;
                 return;
             }
@@ -184,9 +183,9 @@ pub async fn upload(
         let mut dest = match sftp.create(&remote).await {
             Ok(file) => file,
             Err(err) => {
-                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                    "创建远端文件「{remote}」失败：{err}"
-                ))));
+                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                    tfn!("创建远端文件「{remote}」失败：{err}", remote => remote, err => err),
+                )));
                 let _ = sftp.close().await;
                 return;
             }
@@ -197,18 +196,17 @@ pub async fn upload(
                 Ok(0) => break,
                 Ok(n) => n,
                 Err(err) => {
-                    let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                        "读取「{}」失败：{err}",
-                        local.display()
-                    ))));
+                    let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                        tfn!("读取「{}」失败：{err}", err => err ; local.display()),
+                    )));
                     let _ = sftp.close().await;
                     return;
                 }
             };
             if let Err(err) = dest.write_all(&buf[..n]).await {
-                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                    "写入「{remote}」失败：{err}"
-                ))));
+                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                    tfn!("写入「{remote}」失败：{err}", remote => remote, err => err),
+                )));
                 let _ = sftp.close().await;
                 return;
             }
@@ -220,9 +218,9 @@ pub async fn upload(
             }));
         }
         if let Err(err) = dest.close().await {
-            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(format!(
-                "关闭远端文件「{remote}」失败：{err}"
-            ))));
+            let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(
+                tfn!("关闭远端文件「{remote}」失败：{err}", remote => remote, err => err),
+            )));
             let _ = sftp.close().await;
             return;
         }

@@ -52,11 +52,11 @@ pub enum SessionStatus {
 impl SessionStatus {
     pub fn label(&self) -> String {
         match self {
-            Self::Connecting => "连接中".into(),
-            Self::Verifying => "校验主机密钥".into(),
-            Self::Authenticating => "认证中".into(),
-            Self::Connected => "已连接".into(),
-            Self::Disconnected(reason) => format!("已断开 · {reason}"),
+            Self::Connecting => tr!("连接中").into(),
+            Self::Verifying => tr!("校验主机密钥").into(),
+            Self::Authenticating => tr!("认证中").into(),
+            Self::Connected => tr!("已连接").into(),
+            Self::Disconnected(reason) => tfn!("已断开 · {reason}", reason => reason),
         }
     }
 }
@@ -271,14 +271,12 @@ impl EmbeddedSession {
                 SessionEvent::Sftp(event) => {
                     match &event {
                         SftpEvent::Finished { files, bytes } => {
-                            let line = format!(
-                                "\r\n\x1b[90m[SFTP 上传完成：{files} 个文件，{} 字节]\x1b[0m\r\n",
-                                bytes
-                            );
+                            let line = tfn!("\r\n\x1b[90m[SFTP 上传完成：{files} 个文件，{} 字节]\x1b[0m\r\n", files => files ; bytes);
                             self.screen.process(line.as_bytes());
                         }
                         SftpEvent::Failed(err) => {
-                            let line = format!("\r\n\x1b[31m[SFTP 上传失败：{err}]\x1b[0m\r\n");
+                            let line =
+                                tfn!("\r\n\x1b[31m[SFTP 上传失败：{err}]\x1b[0m\r\n", err => err);
                             self.screen.process(line.as_bytes());
                         }
                         _ => {}
@@ -339,7 +337,7 @@ impl client::Handler for ClientHandler {
             HostKeyStatus::Trusted => return Ok(true),
             HostKeyStatus::Revoked(info) => {
                 let _ = self.events.send(SessionEvent::Output(
-                    format!(
+                    tf!(
                         "\x1b[31m拒绝连接：服务器主机密钥已被 @revoked 撤销（{}）\x1b[0m\r\n",
                         info.fingerprint
                     )
@@ -370,7 +368,8 @@ impl client::Handler for ClientHandler {
                     changed_from.is_some(),
                 ) {
                     let _ = self.events.send(SessionEvent::Output(
-                        format!("\x1b[33m写入 known_hosts 失败：{err}\x1b[0m\r\n").into_bytes(),
+                        tfn!("\x1b[33m写入 known_hosts 失败：{err}\x1b[0m\r\n", err => err)
+                            .into_bytes(),
                     ));
                 }
                 Ok(true)
@@ -395,7 +394,7 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
         .worker_threads(2)
         .enable_all()
         .build()
-        .expect("创建 Tokio 运行时失败");
+        .expect(tr!("创建 Tokio 运行时失败"));
 
     let (event_tx, event_rx) = mpsc::channel();
     let (control_tx, control_rx) = tokio_mpsc::unbounded_channel();
@@ -403,9 +402,11 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
     let (tmux_tx, tmux_rx) = tokio_mpsc::unbounded_channel();
     let id = crate::model::new_id();
 
-    let greeting = format!(
+    let greeting = tf!(
         "\x1b[90mKeyterm 内置客户端 · 正在连接 {}@{}:{}\x1b[0m\r\n",
-        host.user, host.host, host.port
+        host.user,
+        host.host,
+        host.port
     );
     let mut screen = TerminalScreen::new(options.rows, options.cols);
     screen.process(greeting.as_bytes());
@@ -488,11 +489,14 @@ async fn run(
     let mut session = match connect.await {
         Ok(Ok(handle)) => handle,
         Ok(Err(err)) => {
-            finish(&events, format!("连接失败：{err}"));
+            finish(&events, tfn!("连接失败：{err}", err => err));
             return;
         }
         Err(_) => {
-            finish(&events, format!("连接超时（{connect_timeout} 秒）"));
+            finish(
+                &events,
+                tfn!("连接超时（{connect_timeout} 秒）", connect_timeout => connect_timeout),
+            );
             return;
         }
     };
@@ -506,7 +510,7 @@ async fn run(
     let mut channel = match session.channel_open_session().await {
         Ok(channel) => channel,
         Err(err) => {
-            finish(&events, format!("打开会话通道失败：{err}"));
+            finish(&events, tfn!("打开会话通道失败：{err}", err => err));
             return;
         }
     };
@@ -522,11 +526,11 @@ async fn run(
         )
         .await
     {
-        finish(&events, format!("请求 PTY 失败：{err}"));
+        finish(&events, tfn!("请求 PTY 失败：{err}", err => err));
         return;
     }
     if let Err(err) = channel.request_shell(false).await {
-        finish(&events, format!("启动 shell 失败：{err}"));
+        finish(&events, tfn!("启动 shell 失败：{err}", err => err));
         return;
     }
 
@@ -624,7 +628,7 @@ async fn run(
     if disconnect_requested {
         let _ = disconnect_tx.send(());
     }
-    finish(&events, "会话结束".to_string());
+    finish(&events, tr!("会话结束").to_string());
 }
 
 /// 通过独立 exec 通道读取远端 shell 历史，带 4 秒超时与 2MB 上限。
@@ -665,11 +669,11 @@ async fn fetch_tmux_sessions(
     let mut channel = session
         .channel_open_session()
         .await
-        .map_err(|e| format!("打开 tmux 查询通道失败：{e}"))?;
+        .map_err(|e| tfn!("打开 tmux 查询通道失败：{e}", e => e))?;
     channel
         .exec(true, tmux::list_command())
         .await
-        .map_err(|e| format!("执行 tmux list-sessions 失败：{e}"))?;
+        .map_err(|e| tfn!("执行 tmux list-sessions 失败：{e}", e => e))?;
     let mut buf = Vec::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     while buf.len() < 256 * 1024 {
@@ -696,11 +700,11 @@ async fn rename_tmux_session(
     let mut channel = session
         .channel_open_session()
         .await
-        .map_err(|e| format!("打开 tmux 改名通道失败：{e}"))?;
+        .map_err(|e| tfn!("打开 tmux 改名通道失败：{e}", e => e))?;
     channel
         .exec(true, tmux::rename_command(old, new))
         .await
-        .map_err(|e| format!("执行 tmux rename-session 失败：{e}"))?;
+        .map_err(|e| tfn!("执行 tmux rename-session 失败：{e}", e => e))?;
     let mut stderr = String::new();
     let mut status = 0u32;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
@@ -723,7 +727,7 @@ async fn rename_tmux_session(
     if status != 0 {
         let msg = stderr.trim();
         return Err(if msg.is_empty() {
-            format!("tmux 改名失败（退出码 {status}）")
+            tfn!("tmux 改名失败（退出码 {status}）", status => status)
         } else {
             msg.to_string()
         });
@@ -788,16 +792,15 @@ async fn authenticate(
         let private = match load_secret_key(&path, passphrase) {
             Ok(key) => key,
             Err(err) if passphrase.is_some() => load_secret_key(&path, None)
-                .map_err(|_| format!("读取私钥 {} 失败：{err}", path))?,
-            Err(err) => return Err(format!("读取私钥 {} 失败：{err}", path)),
+                .map_err(|_| tfn!("读取私钥 {} 失败：{err}", err => err ; path))?,
+            Err(err) => return Err(tfn!("读取私钥 {} 失败：{err}", err => err ; path)),
         };
         let key = PrivateKeyWithHashAlg::new(std::sync::Arc::new(private), rsa_hash);
         let cert_path = format!("{path}-cert.pub");
         let cert = if std::path::Path::new(&cert_path).exists() {
-            Some(
-                russh::keys::load_openssh_certificate(&cert_path)
-                    .map_err(|e| format!("读取 OpenSSH 证书 {cert_path} 失败：{e}"))?,
-            )
+            Some(russh::keys::load_openssh_certificate(&cert_path).map_err(
+                |e| tfn!("读取 OpenSSH 证书 {cert_path} 失败：{e}", cert_path => cert_path, e => e),
+            )?)
         } else {
             None
         };
@@ -845,12 +848,12 @@ async fn authenticate(
         let answers = ask(
             events,
             AuthPrompt::Password {
-                instruction: format!("输入 {}@{} 的密码", user, host.host),
+                instruction: tf!("输入 {}@{} 的密码", user, host.host),
             },
         )
         .await;
         let Some(password) = answers.and_then(|mut a| a.pop()) else {
-            return Err("用户取消认证".into());
+            return Err(tr!("用户取消认证").into());
         };
         let result = session
             .authenticate_password(&user, password)
@@ -866,7 +869,7 @@ async fn authenticate(
             }
         }
     }
-    Err("认证失败：密码错误或服务器拒绝登录".into())
+    Err(tr!("认证失败：密码错误或服务器拒绝登录").into())
 }
 
 /// 用已保存的密码静默应答 keyboard-interactive 认证，不弹出输入框。
@@ -913,7 +916,7 @@ async fn keyboard_interactive(
         match response {
             russh::client::KeyboardInteractiveAuthResponse::Success => return Ok(()),
             russh::client::KeyboardInteractiveAuthResponse::Failure { .. } => {
-                return Err("keyboard-interactive 认证失败".into());
+                return Err(tr!("keyboard-interactive 认证失败").into());
             }
             russh::client::KeyboardInteractiveAuthResponse::InfoRequest {
                 name,
@@ -932,10 +935,10 @@ async fn keyboard_interactive(
                 )
                 .await
                 else {
-                    return Err("用户取消认证".into());
+                    return Err(tr!("用户取消认证").into());
                 };
                 if answers.len() != prompts.len() {
-                    return Err("认证响应数量不匹配".into());
+                    return Err(tr!("认证响应数量不匹配").into());
                 }
                 response = session
                     .authenticate_keyboard_interactive_respond(answers)
@@ -944,7 +947,7 @@ async fn keyboard_interactive(
             }
         }
     }
-    Err("keyboard-interactive 认证轮次过多".into())
+    Err(tr!("keyboard-interactive 认证轮次过多").into())
 }
 
 #[cfg(unix)]

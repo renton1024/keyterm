@@ -89,7 +89,7 @@ impl Launcher {
             Ok(config) => (config, None),
             Err(err) => (
                 Config::default(),
-                Some(Notice::danger(format!("{err}；已以空列表启动"))),
+                Some(Notice::danger(tfn!("{err}；已以空列表启动", err => err))),
             ),
         };
         if settings.auto_probe {
@@ -192,9 +192,9 @@ impl Launcher {
             self.config.hosts.push(host);
         }
         self.persist(if is_edit {
-            "主机已更新"
+            tr!("主机已更新")
         } else {
-            "主机已添加"
+            tr!("主机已添加")
         });
     }
 
@@ -277,9 +277,9 @@ impl Launcher {
                 }
                 self.persist_silent();
                 let message = match self.settings.connection_mode {
-                    ConnectionMode::Embedded => format!("已在内嵌终端连接「{}」", host.name),
+                    ConnectionMode::Embedded => tf!("已在内嵌终端连接「{}」", host.name),
                     ConnectionMode::SystemTerminal => {
-                        format!("已在系统终端中连接「{}」", host.name)
+                        tf!("已在系统终端中连接「{}」", host.name)
                     }
                 };
                 toasts.push(Notice::success(message));

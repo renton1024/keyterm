@@ -27,7 +27,7 @@ pub fn show(
                 .icon(IconName::Gear)
                 .icon_only()
                 .ghost()
-                .tooltip("设置与数据导入导出（⌘,）")
+                .tooltip(tr!("设置与数据导入导出（⌘,）"))
                 .clicked()
             {
                 action = Action::OpenSettings;
@@ -43,7 +43,7 @@ pub fn show(
                 .icon(appearance_icon)
                 .icon_only()
                 .ghost()
-                .tooltip("切换外观（跟随系统 / 浅色 / 深色）")
+                .tooltip(tr!("切换外观（跟随系统 / 浅色 / 深色）"))
                 .clicked()
             {
                 settings.appearance = match settings.appearance {
@@ -65,10 +65,10 @@ pub fn show(
                 .icon(IconName::Font)
                 .icon_only()
                 .ghost()
-                .tooltip(format!(
-                    "恢复终端默认字号 {:.0} px（⌘0）；当前 {:.2} px",
-                    terminal::DEFAULT_FONT_SIZE,
-                    settings.terminal_font_size
+                .tooltip(tf!(
+                    "恢复终端默认字号 {} px（⌘0）；当前 {} px",
+                    terminal::DEFAULT_FONT_SIZE as u32,
+                    format!("{:.2}", settings.terminal_font_size)
                 ))
                 .clicked()
             {
@@ -89,9 +89,9 @@ pub fn show(
                 .ghost()
                 .disabled(!tmux_available)
                 .tooltip(if tmux_available {
-                    "切换 tmux 会话（⌘T）"
+                    tr!("切换 tmux 会话（⌘T）")
                 } else {
-                    "切换 tmux 会话（需先在内嵌终端连接主机）"
+                    tr!("切换 tmux 会话（需先在内嵌终端连接主机）")
                 })
                 .clicked()
             {
@@ -104,9 +104,9 @@ pub fn show(
                 .ghost()
                 .disabled(!tmux_available)
                 .tooltip(if tmux_available {
-                    "新建 tmux 会话（⌘⇧T）"
+                    tr!("新建 tmux 会话（⌘⇧T）")
                 } else {
-                    "新建 tmux 会话（需先在内嵌终端连接主机）"
+                    tr!("新建 tmux 会话（需先在内嵌终端连接主机）")
                 })
                 .clicked()
             {
@@ -117,7 +117,7 @@ pub fn show(
                 .icon(IconName::Keyboard)
                 .icon_only()
                 .ghost()
-                .tooltip("tmux 快捷键速查")
+                .tooltip(tr!("tmux 快捷键速查"))
                 .clicked()
             {
                 action = Action::TmuxKeys;
@@ -130,7 +130,7 @@ pub fn show(
                 .icon(IconName::Info)
                 .icon_only()
                 .ghost()
-                .tooltip(format!("关于 Keyterm（v{}）", env!("CARGO_PKG_VERSION")))
+                .tooltip(tf!("关于 Keyterm（v{}）", env!("CARGO_PKG_VERSION")))
                 .clicked()
             {
                 action = Action::OpenAbout;
@@ -140,10 +140,12 @@ pub fn show(
                 ui.icon(IconName::Circle).size(8).text_color(t.success);
                 ui.text(status).text_sm().font_medium();
             } else {
-                ui.text("双击主机连接 · 拖拽分隔条调整面板宽度 · ⌘F 搜索 · ⌘N 新增")
-                    .text_sm()
-                    .muted()
-                    .truncate();
+                ui.text(tr!(
+                    "双击主机连接 · 拖拽分隔条调整面板宽度 · ⌘F 搜索 · ⌘N 新增"
+                ))
+                .text_sm()
+                .muted()
+                .truncate();
             }
             ui.spacer();
         });

@@ -82,14 +82,14 @@ pub fn show(
                 .gap(2)
                 .px(4)
                 .children(|ui| {
-                    ui.text("主机列表").font_semibold().text_size(12);
+                    ui.text(tr!("主机列表")).font_semibold().text_size(12);
                     ui.spacer();
                     if ui
                         .button("")
                         .icon(IconName::Plus)
                         .icon_only()
                         .ghost()
-                        .tooltip("新增主机（⌘N）")
+                        .tooltip(tr!("新增主机（⌘N）"))
                         .clicked()
                     {
                         action = Action::BeginAdd;
@@ -100,9 +100,9 @@ pub fn show(
                         .icon_only()
                         .ghost()
                         .tooltip(if probing {
-                            "正在探测延迟…"
+                            tr!("正在探测延迟…")
                         } else {
-                            "重新探测连接延迟（⌘R）"
+                            tr!("重新探测连接延迟（⌘R）")
                         })
                         .clicked()
                     {
@@ -113,7 +113,7 @@ pub fn show(
                         .icon(IconName::SidebarCollapsed)
                         .icon_only()
                         .ghost()
-                        .tooltip("收起主机面板")
+                        .tooltip(tr!("收起主机面板"))
                         .clicked()
                     {
                         action = Action::ToggleSidebar;
@@ -123,7 +123,7 @@ pub fn show(
             let search = ui
                 .text_input(state.query)
                 .icon(IconName::Search)
-                .placeholder("搜索主机…（⌘F）")
+                .placeholder(tr!("搜索主机…（⌘F）"))
                 .clearable()
                 .w_fill()
                 .response();
@@ -138,7 +138,7 @@ pub fn show(
                     let all = sorted_by_favorite(&filtered);
                     let all_count = all.len();
                     let resp = tree
-                        .item(TreeKey::All, format!("全部主机   {all_count}"))
+                        .item(TreeKey::All, tfn!("全部主机   {all_count}", all_count => all_count))
                         .icon(IconName::Server)
                         .children(|tree| {
                             for host in all {
@@ -146,10 +146,10 @@ pub fn show(
                             }
                         });
                     tree.ui().context_menu(&resp).children(|ui| {
-                        if ui.menu_item("新增主机…").icon(IconName::Plus).clicked() {
+                        if ui.menu_item(tr!("新增主机…")).icon(IconName::Plus).clicked() {
                             action = Action::BeginAdd;
                         }
-                        if ui.menu_item("刷新延迟").icon(IconName::Refresh).clicked() {
+                        if ui.menu_item(tr!("刷新延迟")).icon(IconName::Refresh).clicked() {
                             action = Action::RefreshLatency;
                         }
                     });
@@ -158,7 +158,7 @@ pub fn show(
                         filtered.iter().copied().filter(|h| h.favorite).collect();
                     let favorites_count = favorites.len();
                     let resp = tree
-                        .item(TreeKey::Favorites, format!("收藏主机   {favorites_count}"))
+                        .item(TreeKey::Favorites, tfn!("收藏主机   {favorites_count}", favorites_count => favorites_count))
                         .icon(IconName::Star)
                         .children(|tree| {
                             for host in favorites {
@@ -166,7 +166,7 @@ pub fn show(
                             }
                         });
                     tree.ui().context_menu(&resp).children(|ui| {
-                        if ui.menu_item("刷新延迟").icon(IconName::Refresh).clicked() {
+                        if ui.menu_item(tr!("刷新延迟")).icon(IconName::Refresh).clicked() {
                             action = Action::RefreshLatency;
                         }
                     });
@@ -177,7 +177,7 @@ pub fn show(
                         .count();
                     let group_children = groups.len() + usize::from(ungrouped_count > 0);
                     let resp = tree
-                        .item(TreeKey::Groups, format!("分组   {group_children}"))
+                        .item(TreeKey::Groups, tfn!("分组   {group_children}", group_children => group_children))
                         .icon(IconName::Folders)
                         .children(|tree| {
                             for group in &groups {
@@ -203,7 +203,7 @@ pub fn show(
                                     });
                                 tree.ui().context_menu(&resp).children(|ui| {
                                     if ui
-                                        .menu_item("新增主机到此分组…")
+                                        .menu_item(tr!("新增主机到此分组…"))
                                         .icon(IconName::Plus)
                                         .clicked()
                                     {
@@ -219,7 +219,7 @@ pub fn show(
                             if ungrouped_count > 0 {
                                 tree.item(
                                     TreeKey::Ungrouped,
-                                    format!("未分组   {}", ungrouped.len()),
+                                    tf!("未分组   {}", ungrouped.len()),
                                 )
                                 .icon(IconName::Layers)
                                 .children(|tree| {
@@ -230,7 +230,7 @@ pub fn show(
                             }
                         });
                     tree.ui().context_menu(&resp).children(|ui| {
-                        if ui.menu_item("新增主机…").icon(IconName::Plus).clicked() {
+                        if ui.menu_item(tr!("新增主机…")).icon(IconName::Plus).clicked() {
                             action = Action::BeginAdd;
                         }
                     });
@@ -242,7 +242,7 @@ pub fn show(
                         .collect();
                     recent.sort_by_key(|h| std::cmp::Reverse(h.last_used));
                     let resp = tree
-                        .item(TreeKey::Recent, format!("最近连接主机   {}", recent.len()))
+                        .item(TreeKey::Recent, tf!("最近连接主机   {}", recent.len()))
                         .icon(IconName::History)
                         .children(|tree| {
                             for host in recent {
@@ -250,7 +250,7 @@ pub fn show(
                             }
                         });
                     tree.ui().context_menu(&resp).children(|ui| {
-                        if ui.menu_item("刷新延迟").icon(IconName::Refresh).clicked() {
+                        if ui.menu_item(tr!("刷新延迟")).icon(IconName::Refresh).clicked() {
                             action = Action::RefreshLatency;
                         }
                     });
@@ -295,7 +295,7 @@ fn host_item<'t, 'a>(
 fn host_label(host: &Host, latencies: &LatencyMap) -> String {
     let latency = match latencies.get(&host.id) {
         Some(Latency::Ok(ms)) => format!("{ms}ms"),
-        Some(Latency::Unreachable) => "不可达".to_string(),
+        Some(Latency::Unreachable) => tr!("不可达").to_string(),
         _ => "…".to_string(),
     };
     format!("{}  ·  {}", host.name, latency)
@@ -303,7 +303,7 @@ fn host_label(host: &Host, latencies: &LatencyMap) -> String {
 
 fn host_context_menu(ui: &mut Ui<'_>, host: &Host, timeout_secs: u64, action: &mut Action) {
     if ui
-        .menu_item("连接")
+        .menu_item(tr!("连接"))
         .icon(IconName::Terminal)
         .description(host.display_command(timeout_secs))
         .clicked()
@@ -311,7 +311,7 @@ fn host_context_menu(ui: &mut Ui<'_>, host: &Host, timeout_secs: u64, action: &m
         *action = Action::Connect(host.clone());
     }
     if ui
-        .menu_item("复制 ssh 命令")
+        .menu_item(tr!("复制 ssh 命令"))
         .icon(IconName::Copy)
         .shortcut(Shortcut::command('c'))
         .clicked()
@@ -321,9 +321,9 @@ fn host_context_menu(ui: &mut Ui<'_>, host: &Host, timeout_secs: u64, action: &m
     ui.menu_separator();
     if ui
         .menu_item(if host.favorite {
-            "取消收藏"
+            tr!("取消收藏")
         } else {
-            "收藏主机"
+            tr!("收藏主机")
         })
         .icon(IconName::Star)
         .clicked()
@@ -331,7 +331,7 @@ fn host_context_menu(ui: &mut Ui<'_>, host: &Host, timeout_secs: u64, action: &m
         *action = Action::ToggleFavorite(host.id.clone());
     }
     if ui
-        .menu_item("编辑…")
+        .menu_item(tr!("编辑…"))
         .icon(IconName::Edit)
         .shortcut(Shortcut::command('e'))
         .clicked()
@@ -340,7 +340,7 @@ fn host_context_menu(ui: &mut Ui<'_>, host: &Host, timeout_secs: u64, action: &m
     }
     ui.menu_separator();
     if ui
-        .menu_item("删除")
+        .menu_item(tr!("删除"))
         .icon(IconName::Trash)
         .shortcut(Shortcut::command(Key::Delete))
         .danger()

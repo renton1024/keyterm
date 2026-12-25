@@ -6,6 +6,7 @@
 
 ### Added
 
+- 多国语言支持：默认跟随系统语言，提供简体中文 / 繁體中文 / English / 日本語 / 한국어，设置页可即时切换
 - 左下角状态栏「关于」按钮与关于对话框（应用图标、版本号、内置组件与 MIT 许可）
 - 应用图标：钥匙环内嵌 `>_` 终端提示符，提供 `assets/keyterm.png` / `.svg` / `.icns` / `.ico`，接入窗口图标与关于对话框
 - 项目更名为 `keyterm`，补齐 README、LICENSE、贡献指南与 GitHub Actions CI

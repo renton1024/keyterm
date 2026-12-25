@@ -20,12 +20,14 @@ pub fn show(
 
     ui.column().fill().px(28).py(20).gap(14).children(|ui| {
         let Some(host) = host else {
-            ui.empty("选择一台主机开始连接")
+            ui.empty(tr!("选择一台主机开始连接"))
                 .icon(IconName::Terminal)
-                .description("双击左侧主机树中的任意主机，即可打开内嵌终端并自动登录")
+                .description(tr!(
+                    "双击左侧主机树中的任意主机，即可打开内嵌终端并自动登录"
+                ))
                 .children(|ui| {
                     if ui
-                        .button("新增主机")
+                        .button(tr!("新增主机"))
                         .icon(IconName::Plus)
                         .primary()
                         .clicked()
@@ -35,9 +37,9 @@ pub fn show(
                 });
             ui.spacer();
             ui.row().w_fill().gap(10).children(|ui| {
-                stat_card(ui, "全部主机", total_count);
-                stat_card(ui, "收藏主机", favorite_count);
-                stat_card(ui, "分组", group_count);
+                stat_card(ui, tr!("全部主机"), total_count);
+                stat_card(ui, tr!("收藏主机"), favorite_count);
+                stat_card(ui, tr!("分组"), group_count);
             });
             return;
         };
@@ -68,19 +70,19 @@ pub fn show(
                     });
                     ui.spacer();
                     if ui
-                        .button("复制命令")
+                        .button(tr!("复制命令"))
                         .icon(IconName::Copy)
                         .ghost()
-                        .tooltip("复制完整 ssh 命令（⌘C）")
+                        .tooltip(tr!("复制完整 ssh 命令（⌘C）"))
                         .clicked()
                     {
                         action = Action::CopyCommand(host.clone());
                     }
                     if ui
-                        .button("连接")
+                        .button(tr!("连接"))
                         .icon(IconName::Terminal)
                         .primary()
-                        .tooltip("立即连接到该主机")
+                        .tooltip(tr!("立即连接到该主机"))
                         .clicked()
                     {
                         action = Action::Connect(host.clone());
@@ -100,60 +102,71 @@ pub fn show(
                     .bg(t.surface)
                     .bordered()
                     .children(|ui| {
-                        field(ui, "主机地址", &host.host, true);
-                        field(ui, "端口", &host.port.to_string(), true);
-                        field(ui, "用户名", &host.user, true);
+                        field(ui, tr!("主机地址"), &host.host, true);
+                        field(ui, tr!("端口"), &host.port.to_string(), true);
+                        field(ui, tr!("用户名"), &host.user, true);
                         field(
                             ui,
-                            "分组",
+                            tr!("分组"),
                             if host.group.trim().is_empty() {
-                                "未分组"
+                                tr!("未分组")
                             } else {
                                 host.group.trim()
                             },
                             false,
                         );
-                        field(ui, "延迟", &latency_label(host, latencies), false);
-                        field(ui, "最近连接", &format_last_used(host.last_used), false);
-                        field(ui, "连接次数", &host.connect_count.to_string(), false);
+                        field(ui, tr!("延迟"), &latency_label(host, latencies), false);
+                        field(
+                            ui,
+                            tr!("最近连接"),
+                            &format_last_used(host.last_used),
+                            false,
+                        );
+                        field(ui, tr!("连接次数"), &host.connect_count.to_string(), false);
                         if !host.jump.trim().is_empty() {
-                            field(ui, "跳板机", host.jump.trim(), true);
+                            field(ui, tr!("跳板机"), host.jump.trim(), true);
                         }
                         if !host.extra_args.trim().is_empty() {
-                            field(ui, "附加参数", host.extra_args.trim(), true);
+                            field(ui, tr!("附加参数"), host.extra_args.trim(), true);
                         }
                         let identity = host.identity.trim();
                         let key_label = match host.identity_status() {
-                            IdentityStatus::Default => "默认密钥".to_string(),
+                            IdentityStatus::Default => tr!("默认密钥").to_string(),
                             IdentityStatus::Ok => identity.to_string(),
-                            IdentityStatus::Missing => format!("{identity}（文件不存在）"),
-                            IdentityStatus::Insecure => format!("{identity}（权限过宽）"),
-                            IdentityStatus::Invalid => format!("{identity}（路径无效）"),
+                            IdentityStatus::Missing => {
+                                tfn!("{identity}（文件不存在）", identity => identity)
+                            }
+                            IdentityStatus::Insecure => {
+                                tfn!("{identity}（权限过宽）", identity => identity)
+                            }
+                            IdentityStatus::Invalid => {
+                                tfn!("{identity}（路径无效）", identity => identity)
+                            }
                         };
-                        field(ui, "证书 / 密钥", &key_label, true);
+                        field(ui, tr!("证书 / 密钥"), &key_label, true);
                         let mut saved = Vec::new();
                         if host.password.as_deref().is_some_and(|s| !s.is_empty()) {
-                            saved.push("登录密码");
+                            saved.push(tr!("登录密码"));
                         }
                         if host.passphrase.as_deref().is_some_and(|s| !s.is_empty()) {
-                            saved.push("私钥口令");
+                            saved.push(tr!("私钥口令"));
                         }
                         let saved_label = if saved.is_empty() {
-                            "未保存".to_string()
+                            tr!("未保存").to_string()
                         } else {
                             saved.join("、")
                         };
-                        field(ui, "已记住凭证", &saved_label, false);
+                        field(ui, tr!("已记住凭证"), &saved_label, false);
                         if !host.note.trim().is_empty() {
                             ui.separator();
-                            ui.text("备注").text_sm().font_medium().muted();
+                            ui.text(tr!("备注")).text_sm().font_medium().muted();
                             ui.text(host.note.trim()).text_sm();
                         }
                     });
 
                 // 命令预览
                 ui.column().w_fill().gap(6).children(|ui| {
-                    ui.text("登录命令").text_sm().font_medium().muted();
+                    ui.text(tr!("登录命令")).text_sm().font_medium().muted();
                     ui.column()
                         .w_fill()
                         .px(12)
@@ -172,9 +185,9 @@ pub fn show(
                 ui.row().w_fill().gap(8).children(|ui| {
                     if ui
                         .button(if host.favorite {
-                            "取消收藏"
+                            tr!("取消收藏")
                         } else {
-                            "收藏主机"
+                            tr!("收藏主机")
                         })
                         .icon(IconName::Star)
                         .ghost()
@@ -182,12 +195,12 @@ pub fn show(
                     {
                         action = Action::ToggleFavorite(host.id.clone());
                     }
-                    if ui.button("编辑…").icon(IconName::Edit).clicked() {
+                    if ui.button(tr!("编辑…")).icon(IconName::Edit).clicked() {
                         action = Action::BeginEdit(host.clone());
                     }
                     ui.spacer();
                     if ui
-                        .button("删除")
+                        .button(tr!("删除"))
                         .icon(IconName::Trash)
                         .danger()
                         .ghost()
@@ -233,7 +246,7 @@ fn field(ui: &mut Ui<'_>, label: &str, value: &str, mono: bool) {
 fn latency_label(host: &Host, latencies: &LatencyMap) -> String {
     match latencies.get(&host.id) {
         Some(Latency::Ok(ms)) => format!("{ms} ms"),
-        Some(Latency::Unreachable) => "不可达".to_string(),
-        _ => "探测中…".to_string(),
+        Some(Latency::Unreachable) => tr!("不可达").to_string(),
+        _ => tr!("探测中…").to_string(),
     }
 }

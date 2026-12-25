@@ -130,7 +130,7 @@ impl Launcher {
                                     .icon(IconName::Sidebar)
                                     .icon_only()
                                     .ghost()
-                                    .tooltip("展开主机面板")
+                                    .tooltip(tr!("展开主机面板"))
                                     .clicked()
                                 {
                                     sidebar_action = Action::ToggleSidebar;
@@ -249,7 +249,7 @@ impl Launcher {
                 {
                     session.sftp_status = None;
                     session.start_sftp_upload(paths, remote_dir);
-                    toasts.push(Notice::success("已开始 SFTP 上传"));
+                    toasts.push(Notice::success(tr!("已开始 SFTP 上传")));
                 }
             }
         }
@@ -290,7 +290,9 @@ impl Launcher {
                     session.send_command(&tmux::switch_command(&name));
                     self.terminal_view.clear_selection();
                     self.terminal_view.focused_session_id = None;
-                    toasts.push(Notice::success(format!("已切换到 tmux 会话「{name}」")));
+                    toasts.push(Notice::success(
+                        tfn!("已切换到 tmux 会话「{name}」", name => name),
+                    ));
                 }
                 ui.close_dialog(TMUX_SESSIONS_DIALOG);
                 self.tmux.clear();
@@ -306,8 +308,8 @@ impl Launcher {
             && let Some(result) = session.tmux_rename_result.take()
         {
             match result {
-                Ok(new) => toasts.push(Notice::success(format!("已重命名为「{new}」"))),
-                Err(err) => toasts.push(Notice::danger(format!("重命名失败：{err}"))),
+                Ok(new) => toasts.push(Notice::success(tfn!("已重命名为「{new}」", new => new))),
+                Err(err) => toasts.push(Notice::danger(tfn!("重命名失败：{err}", err => err))),
             }
         }
         match ui::tmux_dialog::show_create(ui, &mut self.tmux) {
@@ -375,12 +377,12 @@ impl Launcher {
             }
             TerminalAction::CopyOutput(text) => {
                 ui.copy_text(&text);
-                toasts.push(Notice::success("已复制终端内容到剪贴板"));
+                toasts.push(Notice::success(tr!("已复制终端内容到剪贴板")));
             }
             TerminalAction::CopySelection { text, notify } => {
                 ui.copy_text(&text);
                 if notify {
-                    toasts.push(Notice::success("已复制选中的终端文本"));
+                    toasts.push(Notice::success(tr!("已复制选中的终端文本")));
                 }
             }
             TerminalAction::SetFontSize(size) => {
@@ -401,7 +403,7 @@ impl Launcher {
                     Some(password),
                     existing_passphrase,
                 ) {
-                    self.persist("已记住登录密码，下次连接将自动登录");
+                    self.persist(tr!("已记住登录密码，下次连接将自动登录"));
                 }
             }
             TerminalAction::OpenSftp => {

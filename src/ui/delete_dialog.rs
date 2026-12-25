@@ -10,13 +10,14 @@ pub fn show(ui: &mut Ui<'_>, target: Option<&Host>) -> Action {
         return Action::None;
     };
     if ui
-        .alert_dialog(DELETE_DIALOG, "删除这台主机？")
-        .description(format_args!(
+        .alert_dialog(DELETE_DIALOG, tr!("删除这台主机？"))
+        .description(tf!(
             "「{}」({}) 将从配置中移除，此操作不可撤销。",
-            host.name, host.host
+            host.name,
+            host.host
         ))
-        .cancel("取消")
-        .confirm("删除")
+        .cancel(tr!("取消"))
+        .confirm(tr!("删除"))
         .danger()
         .confirmed()
     {

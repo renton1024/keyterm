@@ -104,7 +104,7 @@ impl Launcher {
                 self.config.hosts.retain(|h| h.id != id);
                 self.latency.forget(&id);
                 self.tree_selected = None;
-                self.persist("主机已删除");
+                self.persist(tr!("主机已删除"));
             }
             Action::RefreshLatency => {
                 self.latency.probe_all(&self.config.hosts);
@@ -120,16 +120,16 @@ impl Launcher {
                     };
                 if let Some(favorite) = is_favorite {
                     self.persist(if favorite {
-                        "已收藏置顶"
+                        tr!("已收藏置顶")
                     } else {
-                        "已取消收藏"
+                        tr!("已取消收藏")
                     });
                 }
             }
             Action::CopyCommand(host) => {
                 let command = host.display_command(self.settings.connect_timeout);
                 ui.copy_text(&command);
-                toasts.push(Notice::success("已复制 ssh 命令到剪贴板"));
+                toasts.push(Notice::success(tr!("已复制 ssh 命令到剪贴板")));
             }
             Action::ToggleSidebar => {
                 self.sidebar_collapsed = !self.sidebar_collapsed;
@@ -157,7 +157,7 @@ impl Launcher {
                         self.notice = Some(Notice::danger(err));
                     }
                     ui.close_dialog(SETTINGS_DIALOG);
-                    toasts.push(Notice::success(format!(
+                    toasts.push(Notice::success(tf!(
                         "已加载配置「{}」（{} 台主机）",
                         path.display(),
                         self.config.hosts.len()
@@ -185,7 +185,7 @@ impl Launcher {
                         self.notice = Some(Notice::danger(err));
                     }
                     ui.close_dialog(SETTINGS_DIALOG);
-                    toasts.push(Notice::success("已切换回默认主机配置"));
+                    toasts.push(Notice::success(tr!("已切换回默认主机配置")));
                 }
                 Err(err) => self.notice = Some(Notice::danger(err)),
             },
@@ -196,15 +196,13 @@ impl Launcher {
                 if let Err(err) = config::save_settings(&self.settings) {
                     self.notice = Some(Notice::danger(err));
                 }
-                toasts.push(Notice::success("已恢复终端默认字号"));
+                toasts.push(Notice::success(tr!("已恢复终端默认字号")));
             }
             Action::ImportSshConfig => match ssh_config::load_from_home() {
                 Ok((hosts, skipped)) => {
                     let added = self.merge_incoming(hosts);
                     ui.close_dialog(SETTINGS_DIALOG);
-                    self.persist(format!(
-                        "从 ~/.ssh/config 导入 {added} 台主机（跳过 {skipped} 条）"
-                    ));
+                    self.persist(tfn!("从 ~/.ssh/config 导入 {added} 台主机（跳过 {skipped} 条）", added => added, skipped => skipped));
                 }
                 Err(err) => self.notice = Some(Notice::danger(err)),
             },
@@ -212,10 +210,7 @@ impl Launcher {
                 Ok((hosts, skipped)) => {
                     let added = self.merge_incoming(hosts);
                     ui.close_dialog(SETTINGS_DIALOG);
-                    self.persist(format!(
-                        "从 {} 导入 {added} 台主机（跳过 {skipped} 条）",
-                        path.display()
-                    ));
+                    self.persist(tfn!("从 {} 导入 {added} 台主机（跳过 {skipped} 条）", added => added, skipped => skipped ; path.display()));
                 }
                 Err(err) => self.notice = Some(Notice::danger(err)),
             },
@@ -223,12 +218,12 @@ impl Launcher {
                 Ok((hosts, skipped)) => {
                     let added = self.merge_incoming(hosts);
                     ui.close_dialog(SETTINGS_DIALOG);
-                    self.persist(format!("导入 {added} 台主机（跳过 {skipped} 条无效记录）"));
+                    self.persist(tfn!("导入 {added} 台主机（跳过 {skipped} 条无效记录）", added => added, skipped => skipped));
                 }
                 Err(err) => self.notice = Some(Notice::danger(err)),
             },
             Action::ExportJson(path) => match config::export_to(&self.config, &path) {
-                Ok(()) => toasts.push(Notice::success(format!(
+                Ok(()) => toasts.push(Notice::success(tf!(
                     "已导出 {} 台主机到 {}",
                     self.config.hosts.len(),
                     path.display()
@@ -247,7 +242,7 @@ impl Launcher {
                     self.tmux.begin(session.id.clone(), label);
                     ui.open_dialog(TMUX_SESSIONS_DIALOG);
                 } else {
-                    toasts.push(Notice::danger("请先在内嵌终端连接主机"));
+                    toasts.push(Notice::danger(tr!("请先在内嵌终端连接主机")));
                 }
             }
             Action::TmuxNew => {
@@ -262,7 +257,7 @@ impl Launcher {
                     self.tmux.begin_create();
                     ui.open_dialog(TMUX_CREATE_DIALOG);
                 } else {
-                    toasts.push(Notice::danger("请先在内嵌终端连接主机"));
+                    toasts.push(Notice::danger(tr!("请先在内嵌终端连接主机")));
                 }
             }
             Action::TmuxCreate(name) => {
@@ -270,7 +265,9 @@ impl Launcher {
                     session.send_command(&tmux::create_command(&name));
                     self.terminal_view.clear_selection();
                     self.terminal_view.focused_session_id = None;
-                    toasts.push(Notice::success(format!("正在新建 tmux 会话「{name}」")));
+                    toasts.push(Notice::success(
+                        tfn!("正在新建 tmux 会话「{name}」", name => name),
+                    ));
                 }
             }
             Action::TmuxKeys => ui.open_dialog(TMUX_KEYS_DIALOG),

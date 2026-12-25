@@ -62,47 +62,47 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpState, status: Option<&SftpEvent>) 
     let files = collect_files(&state.paths);
     let bytes = total_bytes(&files);
 
-    ui.dialog(SFTP_DIALOG).title("SFTP 上传").children(|ui| {
+    ui.dialog(SFTP_DIALOG).title(tr!("SFTP 上传")).children(|ui| {
         ui.column().w_fill().gap(12).children(|ui| {
             ui.column().w_fill().gap(3).children(|ui| {
-                ui.text("上传文件到远端主机").font_semibold();
+                ui.text(tr!("上传文件到远端主机")).font_semibold();
                 ui.text(&state.host_label).text_sm().mono().muted();
             });
 
             ui.row().w_fill().gap(8).children(|ui| {
                 if ui
-                    .button("选择文件…")
+                    .button(tr!("选择文件…"))
                     .icon(IconName::File)
                     .disabled(state.uploading)
                     .clicked()
                 {
                     ui.show_file_dialog(
                         SFTP_FILES_DIALOG,
-                        FileDialog::open_files().title("选择要上传的文件"),
+                        FileDialog::open_files().title(tr!("选择要上传的文件")),
                     );
                 }
                 if ui
-                    .button("选择文件夹…")
+                    .button(tr!("选择文件夹…"))
                     .icon(IconName::FolderOpen)
                     .disabled(state.uploading)
                     .clicked()
                 {
                     ui.show_file_dialog(
                         SFTP_FOLDER_DIALOG,
-                        FileDialog::open_folder().title("选择要上传的文件夹（含子目录）"),
+                        FileDialog::open_folder().title(tr!("选择要上传的文件夹（含子目录）")),
                     );
                 }
                 ui.spacer();
                 if !state.paths.is_empty()
                     && !state.uploading
-                    && ui.button("清空").ghost().clicked()
+                    && ui.button(tr!("清空")).ghost().clicked()
                 {
                     state.paths.clear();
                 }
             });
 
             if state.paths.is_empty() {
-                ui.text("尚未选择本地文件或文件夹").text_sm().muted();
+                ui.text(tr!("尚未选择本地文件或文件夹")).text_sm().muted();
             } else {
                 let mut remove_index = None;
                 ui.column().w_fill().gap(4).children(|ui| {
@@ -119,18 +119,15 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpState, status: Option<&SftpEvent>) 
                                     .icon(IconName::Close)
                                     .icon_only()
                                     .ghost()
-                                    .tooltip("移除该项")
+                                    .tooltip(tr!("移除该项"))
                                     .clicked()
                             {
                                 remove_index = Some(idx);
                             }
                         });
                     }
-                    ui.text(format!(
-                        "共 {} 个文件 · {}（文件夹将保留原有层级）",
-                        files.len(),
-                        format_size(bytes)
-                    ))
+                    ui.text(tf!("共 {} 个文件 · {}（文件夹将保留原有层级）", files.len(),
+                        format_size(bytes)))
                     .text_sm()
                     .muted();
                 });
@@ -140,35 +137,32 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpState, status: Option<&SftpEvent>) 
             }
 
             ui.column().w_fill().gap(5).children(|ui| {
-                ui.text("远端目标目录").text_sm().font_medium();
+                ui.text(tr!("远端目标目录")).text_sm().font_medium();
                 ui.text_input(&mut state.remote_dir)
                     .disabled(state.uploading)
                     .w_fill()
-                    .placeholder("例如 /tmp/uploads 或 . （远端家目录）");
+                    .placeholder(tr!("例如 /tmp/uploads 或 . （远端家目录）"));
             });
 
             if let Some(status) = status {
                 let text = match status {
                     SftpEvent::Started { files, bytes } => {
-                        format!("正在准备上传 {files} 个文件（{}）…", format_size(*bytes))
+                        tfn!("正在准备上传 {files} 个文件（{}）…", files => files ; format_size(*bytes))
                     }
                     SftpEvent::Progress {
                         file,
                         done_bytes,
                         total_bytes,
-                    } => format!(
-                        "正在上传 {file} · {} / {}（{}%）",
-                        format_size(*done_bytes),
+                    } => tfn!("正在上传 {file} · {} / {}（{}%）", file => file ; format_size(*done_bytes),
                         format_size(*total_bytes),
                         (*done_bytes * 100)
                             .checked_div(*total_bytes)
                             .unwrap_or(100)
-                            .min(100)
-                    ),
+                            .min(100)),
                     SftpEvent::Finished { files, bytes } => {
-                        format!("✓ 上传完成：{files} 个文件，{}", format_size(*bytes))
+                        tfn!("✓ 上传完成：{files} 个文件，{}", files => files ; format_size(*bytes))
                     }
-                    SftpEvent::Failed(err) => format!("✗ 上传失败：{err}"),
+                    SftpEvent::Failed(err) => tfn!("✗ 上传失败：{err}", err => err),
                 };
                 ui.text(text).text_sm().muted();
             }
@@ -176,14 +170,14 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpState, status: Option<&SftpEvent>) 
             ui.row().w_fill().justify_end().gap(8).children(|ui| {
                 close = ui
                     .button(if state.uploading {
-                        "后台上传"
+                        tr!("后台上传")
                     } else {
-                        "关闭"
+                        tr!("关闭")
                     })
                     .clicked();
                 if !state.uploading
                     && ui
-                        .button("开始上传")
+                        .button(tr!("开始上传"))
                         .primary()
                         .disabled(files.is_empty())
                         .clicked()

@@ -180,7 +180,7 @@ pub fn show(
                     })
                     .collect();
                 for (index, label, id, active) in tabs {
-                    let mut btn = ui.button(label).tooltip("切换到该会话");
+                    let mut btn = ui.button(label).tooltip(tr!("切换到该会话"));
                     if active {
                         btn = btn.primary();
                     }
@@ -192,7 +192,7 @@ pub fn show(
                         .icon(IconName::Close)
                         .icon_only()
                         .ghost()
-                        .tooltip("断开并关闭该会话")
+                        .tooltip(tr!("断开并关闭该会话"))
                         .clicked()
                     {
                         action = TerminalAction::Close(id);
@@ -205,7 +205,7 @@ pub fn show(
                         .icon(IconName::Upload)
                         .icon_only()
                         .ghost()
-                        .tooltip("SFTP 上传文件 / 文件夹到远端")
+                        .tooltip(tr!("SFTP 上传文件 / 文件夹到远端"))
                         .clicked()
                     {
                         action = TerminalAction::OpenSftp;
@@ -215,7 +215,7 @@ pub fn show(
                         .icon(IconName::Copy)
                         .icon_only()
                         .ghost()
-                        .tooltip("复制终端当前内容")
+                        .tooltip(tr!("复制终端当前内容"))
                         .clicked()
                     {
                         action = TerminalAction::CopyOutput(session.screen.plain_text());
@@ -616,12 +616,14 @@ fn render_prompt(
             .children(|ui| match &prompt {
                 AuthPrompt::HostKey { info, changed_from } => {
                     if let Some(old) = changed_from {
-                        ui.text("⚠ 服务器主机密钥已变更")
+                        ui.text(tr!("⚠ 服务器主机密钥已变更"))
                             .font_semibold()
                             .text_color(t.danger);
-                        ui.text(format_args!("上次指纹：{old}")).text_sm().muted();
+                        ui.text(tfn!("上次指纹：{old}", old => old))
+                            .text_sm()
+                            .muted();
                     } else {
-                        ui.text("首次连接该主机，请确认主机密钥指纹")
+                        ui.text(tr!("首次连接该主机，请确认主机密钥指纹"))
                             .font_semibold();
                     }
                     ui.text(format_args!(
@@ -629,17 +631,17 @@ fn render_prompt(
                         info.key_type, info.fingerprint, info.entry_line
                     ))
                     .text_sm();
-                    ui.text("确认后将写入 ~/.ssh/known_hosts，与 OpenSSH 共用。")
+                    ui.text(tr!("确认后将写入 ~/.ssh/known_hosts，与 OpenSSH 共用。"))
                         .text_sm()
                         .muted();
                     ui.row().w_fill().gap(8).children(|ui| {
-                        if ui.button("信任并继续").primary().clicked() {
+                        if ui.button(tr!("信任并继续")).primary().clicked() {
                             result = PromptResult::Answer {
                                 answers: vec!["trust".into()],
                                 remember_password: false,
                             };
                         }
-                        if ui.button("拒绝连接").ghost().clicked() {
+                        if ui.button(tr!("拒绝连接")).ghost().clicked() {
                             result = PromptResult::Cancel;
                         }
                     });
@@ -657,20 +659,20 @@ fn render_prompt(
                             .password()
                             .autofocus()
                             .w_fill()
-                            .tooltip("输入密码后按回车登录");
-                        if ui.button("登录").primary().clicked() {
+                            .tooltip(tr!("输入密码后按回车登录"));
+                        if ui.button(tr!("登录")).primary().clicked() {
                             result = PromptResult::Answer {
                                 answers: vec![state.prompt_input.clone()],
                                 remember_password: state.remember_inline_password,
                             };
                         }
-                        if ui.button("取消").ghost().clicked() {
+                        if ui.button(tr!("取消")).ghost().clicked() {
                             result = PromptResult::Cancel;
                         }
                     });
                     ui.checkbox(
                         &mut state.remember_inline_password,
-                        "记住此密码（明文保存到当前主机配置，下次自动登录）",
+                        tr!("记住此密码（明文保存到当前主机配置，下次自动登录）"),
                     );
                 }
                 AuthPrompt::KeyboardInteractive {
@@ -679,7 +681,7 @@ fn render_prompt(
                     prompts,
                 } => {
                     ui.text(if name.is_empty() {
-                        "服务器要求交互式认证"
+                        tr!("服务器要求交互式认证")
                     } else {
                         name
                     })
@@ -704,19 +706,19 @@ fn render_prompt(
                         });
                     }
                     ui.row().w_fill().gap(8).children(|ui| {
-                        if ui.button("确认").primary().clicked() {
+                        if ui.button(tr!("确认")).primary().clicked() {
                             result = PromptResult::Answer {
                                 answers: state.prompt_inputs.clone(),
                                 remember_password: state.remember_inline_password,
                             };
                         }
-                        if ui.button("取消").ghost().clicked() {
+                        if ui.button(tr!("取消")).ghost().clicked() {
                             result = PromptResult::Cancel;
                         }
                     });
                     ui.checkbox(
                         &mut state.remember_inline_password,
-                        "记住首项输入（明文保存到当前主机配置）",
+                        tr!("记住首项输入（明文保存到当前主机配置）"),
                     );
                 }
             });

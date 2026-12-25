@@ -44,7 +44,7 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
         }
         let script = posix_script(&title, &args);
         let path = session_script("command");
-        std::fs::write(&path, script).map_err(|e| format!("写入启动脚本失败: {e}"))?;
+        std::fs::write(&path, script).map_err(|e| tfn!("写入启动脚本失败: {e}", e => e))?;
         set_executable(&path)?;
 
         // `open -a Terminal <脚本>` 通过 AppleEvent 传递文档，会被 macOS 自动化权限（TCC）
@@ -59,14 +59,14 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
             .arg(&path)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开 Terminal.app: {e}"))
+            .map_err(|e| tfn!("无法打开 Terminal.app: {e}", e => e))
     }
 
     #[cfg(target_os = "windows")]
     {
         let script = windows_script(&title, &args);
         let path = session_script("bat");
-        std::fs::write(&path, script).map_err(|e| format!("写入启动脚本失败: {e}"))?;
+        std::fs::write(&path, script).map_err(|e| tfn!("写入启动脚本失败: {e}", e => e))?;
 
         match settings.terminal {
             TerminalChoice::Powershell => Command::new("powershell")
@@ -74,19 +74,19 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
                 .arg(&path)
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("无法打开 PowerShell: {e}")),
+                .map_err(|e| tfn!("无法打开 PowerShell: {e}", e => e)),
             TerminalChoice::WindowsTerminal => Command::new("wt.exe")
                 .args(["new-tab", "cmd", "/C"])
                 .arg(&path)
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("无法打开 Windows Terminal: {e}")),
+                .map_err(|e| tfn!("无法打开 Windows Terminal: {e}", e => e)),
             _ => Command::new("cmd")
                 .args(["/C", "start", ""])
                 .arg(&path)
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("无法打开命令提示符: {e}")),
+                .map_err(|e| tfn!("无法打开命令提示符: {e}", e => e)),
         }
     }
 
@@ -94,7 +94,7 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
     {
         let script = posix_script(&title, &args);
         let path = session_script("sh");
-        std::fs::write(&path, script).map_err(|e| format!("写入启动脚本失败: {e}"))?;
+        std::fs::write(&path, script).map_err(|e| tfn!("写入启动脚本失败: {e}", e => e))?;
         set_executable(&path)?;
 
         let (terminal, uses_double_dash) = match settings.terminal {
@@ -102,7 +102,7 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
             TerminalChoice::Konsole => ("konsole".into(), false),
             TerminalChoice::Xterm => ("xterm".into(), false),
             _ => find_terminal().ok_or_else(|| {
-                "未找到可用的终端模拟器（可设置 TERMINAL 环境变量或安装 gnome-terminal）"
+                tr!("未找到可用的终端模拟器（可设置 TERMINAL 环境变量或安装 gnome-terminal）")
                     .to_string()
             })?,
         };
@@ -114,13 +114,13 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
         }
         cmd.spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法启动终端 {terminal}: {e}"))
+            .map_err(|e| tfn!("无法启动终端 {terminal}: {e}", terminal => terminal, e => e))
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
     {
         let _ = (args, title, settings);
-        Err("当前平台暂不支持自动打开系统终端".into())
+        Err(tr!("当前平台暂不支持自动打开系统终端").into())
     }
 }
 
@@ -128,7 +128,7 @@ pub fn launch(host: &Host, settings: &Settings) -> Result<(), String> {
 fn launch_iterm2(title: &str, args: &[String]) -> Result<(), String> {
     let script = posix_script(title, args);
     let path = session_script("command");
-    std::fs::write(&path, script).map_err(|e| format!("写入启动脚本失败: {e}"))?;
+    std::fs::write(&path, script).map_err(|e| tfn!("写入启动脚本失败: {e}", e => e))?;
     set_executable(&path)?;
 
     // iTerm2 的 AppleScript 自动化需要 macOS「自动化」授权；作为用户主动选择的终端可接受。
@@ -139,11 +139,14 @@ fn launch_iterm2(title: &str, args: &[String]) -> Result<(), String> {
     let status = Command::new("osascript")
         .args(["-e", &apple_script])
         .status()
-        .map_err(|e| format!("无法调用 iTerm2: {e}"))?;
+        .map_err(|e| tfn!("无法调用 iTerm2: {e}", e => e))?;
     if status.success() {
         Ok(())
     } else {
-        Err("调用 iTerm2 失败：请在系统设置中允许本应用控制 iTerm2，或改用 Terminal.app".into())
+        Err(
+            tr!("调用 iTerm2 失败：请在系统设置中允许本应用控制 iTerm2，或改用 Terminal.app")
+                .into(),
+        )
     }
 }
 
@@ -202,7 +205,7 @@ fn windows_script(title: &str, args: &[String]) -> String {
 fn set_executable(path: &std::path::Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("设置脚本权限失败: {e}"))
+        .map_err(|e| tfn!("设置脚本权限失败: {e}", e => e))
 }
 
 fn clean_title(name: &str) -> String {

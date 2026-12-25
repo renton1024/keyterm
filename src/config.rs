@@ -151,6 +151,8 @@ pub struct Settings {
     pub history_suggest: bool,
     /// 历史命令来源。
     pub history_source: HistorySource,
+    /// 界面语言偏好；默认跟随系统语言。
+    pub language: crate::i18n::Language,
 }
 
 impl Default for Settings {
@@ -169,6 +171,7 @@ impl Default for Settings {
             config_file: None,
             history_suggest: true,
             history_source: HistorySource::Both,
+            language: crate::i18n::Language::System,
         }
     }
 }
@@ -181,11 +184,11 @@ pub fn config_dir() -> Result<PathBuf, String> {
     let base = if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
-            .ok_or_else(|| "未找到 APPDATA 环境变量".to_string())?
+            .ok_or_else(|| tr!("未找到 APPDATA 环境变量").to_string())?
     } else if cfg!(target_os = "macos") {
         std::env::var_os("HOME")
             .map(PathBuf::from)
-            .ok_or_else(|| "未找到 HOME 环境变量".to_string())?
+            .ok_or_else(|| tr!("未找到 HOME 环境变量").to_string())?
             .join("Library")
             .join("Application Support")
     } else {
@@ -193,7 +196,7 @@ pub fn config_dir() -> Result<PathBuf, String> {
             Some(dir) if !dir.is_empty() => PathBuf::from(dir),
             _ => std::env::var_os("HOME")
                 .map(PathBuf::from)
-                .ok_or_else(|| "未找到 HOME 环境变量".to_string())?
+                .ok_or_else(|| tr!("未找到 HOME 环境变量").to_string())?
                 .join(".config"),
         }
     };
@@ -227,12 +230,13 @@ pub fn load_from(path: &Path) -> Result<Config, String> {
         return Ok(Config::default());
     }
     let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("读取配置失败 ({}): {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("解析配置失败 ({}): {e}", path.display()))
+        .map_err(|e| tfn!("读取配置失败 ({}): {e}", e => e ; path.display()))?;
+    serde_json::from_str(&text).map_err(|e| tfn!("解析配置失败 ({}): {e}", e => e ; path.display()))
 }
 
 pub fn save_to(config: &Config, path: &Path) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(config).map_err(|e| format!("序列化配置失败: {e}"))?;
+    let text =
+        serde_json::to_string_pretty(config).map_err(|e| tfn!("序列化配置失败: {e}", e => e))?;
     write_atomic(path, &text)
 }
 
@@ -240,12 +244,13 @@ pub fn save_to(config: &Config, path: &Path) -> Result<(), String> {
 fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| format!("创建配置目录失败 ({}): {e}", parent.display()))?;
+            .map_err(|e| tfn!("创建配置目录失败 ({}): {e}", e => e ; parent.display()))?;
     }
     let mut tmp_name = path.as_os_str().to_os_string();
     tmp_name.push(".tmp");
     let tmp = PathBuf::from(tmp_name);
-    std::fs::write(&tmp, text).map_err(|e| format!("写入配置失败 ({}): {e}", tmp.display()))?;
+    std::fs::write(&tmp, text)
+        .map_err(|e| tfn!("写入配置失败 ({}): {e}", e => e ; tmp.display()))?;
     if path.exists() {
         let mut bak_name = path.as_os_str().to_os_string();
         bak_name.push(".bak");
@@ -253,9 +258,10 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
         let _ = std::fs::copy(path, &bak);
         // Windows 上 rename 无法覆盖已存在文件，先移除旧文件。
         std::fs::remove_file(path)
-            .map_err(|e| format!("替换配置失败 ({}): {e}", path.display()))?;
+            .map_err(|e| tfn!("替换配置失败 ({}): {e}", e => e ; path.display()))?;
     }
-    std::fs::rename(&tmp, path).map_err(|e| format!("保存配置失败 ({}): {e}", path.display()))?;
+    std::fs::rename(&tmp, path)
+        .map_err(|e| tfn!("保存配置失败 ({}): {e}", e => e ; path.display()))?;
     Ok(())
 }
 
@@ -275,22 +281,23 @@ pub fn load_settings() -> Settings {
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
     let path = settings_path()?;
     let text =
-        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败: {e}"))?;
+        serde_json::to_string_pretty(settings).map_err(|e| tfn!("序列化设置失败: {e}", e => e))?;
     write_atomic(&path, &text)
 }
 
 /// 导出主机配置到指定路径。
 pub fn export_to(config: &Config, path: &Path) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(config).map_err(|e| format!("序列化配置失败: {e}"))?;
-    std::fs::write(path, text).map_err(|e| format!("导出失败 ({}): {e}", path.display()))
+    let text =
+        serde_json::to_string_pretty(config).map_err(|e| tfn!("序列化配置失败: {e}", e => e))?;
+    std::fs::write(path, text).map_err(|e| tfn!("导出失败 ({}): {e}", e => e ; path.display()))
 }
 
 /// 从 JSON 文件读取主机列表，返回 (有效主机, 跳过数量)。
 pub fn import_from(path: &Path) -> Result<(Vec<Host>, usize), String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|e| format!("读取失败 ({}): {e}", path.display()))?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| tfn!("读取失败 ({}): {e}", e => e ; path.display()))?;
     let config: Config =
-        serde_json::from_str(&text).map_err(|e| format!("不是有效的主机配置文件: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| tfn!("不是有效的主机配置文件: {e}", e => e))?;
     let mut valid = Vec::new();
     let mut skipped = 0;
     for mut host in config.hosts {
