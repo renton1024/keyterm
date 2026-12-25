@@ -20,7 +20,13 @@ def read_current(cargo_toml: str) -> str:
     return m.group(1)
 
 
-def bump(root: Path, new_version: str, today: str, dry_run: bool = False) -> list[str]:
+def bump(
+    root: Path,
+    new_version: str,
+    today: str,
+    dry_run: bool = False,
+    entry: str | None = None,
+) -> list[str]:
     if not SEMVER.fullmatch(new_version):
         raise ValueError(f"invalid semver version: {new_version}")
     cargo_toml_path = root / "Cargo.toml"
@@ -50,12 +56,13 @@ def bump(root: Path, new_version: str, today: str, dry_run: bool = False) -> lis
         changelog = changelog_path.read_text(encoding="utf-8")
         if not re.search(rf"^##\s+\[{re.escape(new_version)}\]", changelog, re.M):
             first = re.search(r"^##\s+\[", changelog, re.M)
-            entry = f"## [{new_version}] - {today}\n\n### Added\n\n- \n\n"
+            body = entry.rstrip() if entry else "### Added\n\n- "
+            section = f"## [{new_version}] - {today}\n\n{body}\n\n"
             if first:
                 pos = first.start()
-                changelog = changelog[:pos] + entry + changelog[pos:]
+                changelog = changelog[:pos] + section + changelog[pos:]
             else:
-                changelog = changelog.rstrip() + "\n\n" + entry
+                changelog = changelog.rstrip() + "\n\n" + section
             changes[changelog_path] = changelog
 
     for name in ("README.md", "README.zh-CN.md"):

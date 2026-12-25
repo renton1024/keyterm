@@ -24,6 +24,8 @@ on:
         type: boolean
         default: false
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -39,14 +41,39 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      checkout_ref: ${{ steps.tag.outputs.checkout_ref }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: tag
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_OVERWRITE: ${{ inputs.overwrite }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            python3 scripts/auto_bump.py
+            BUMP="$(sed -n 's/^bump=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            VERSION="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            if [[ "$BUMP" == "none" ]]; then
+              echo "tag=" >> "$GITHUB_OUTPUT"
+              echo "checkout_ref=$GITHUB_REF" >> "$GITHUB_OUTPUT"
+              echo "No releasable commits since last tag; skipping release."
+              exit 0
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.toml Cargo.lock CHANGELOG.md README.md README.zh-CN.md
+            git commit -m "chore(release): v$VERSION [skip release]"
+            git tag "v$VERSION"
+            git push origin HEAD:main
+            git push origin "v$VERSION"
+            echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=v$VERSION" >> "$GITHUB_OUTPUT"
+            echo "Bumped $BUMP to $VERSION and pushed tag v$VERSION"
+            exit 0
+          fi
           VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           if [[ -n "$INPUT_TAG" ]]; then
             TAG="$INPUT_TAG"
@@ -72,11 +99,13 @@ jobs:
             gh release delete "$TAG" --yes
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "checkout_ref=$GITHUB_REF" >> "$GITHUB_OUTPUT"
           echo "Release tag: $TAG"
 
   build:
     name: Build (${{ matrix.target }})
     needs: prepare
+    if: needs.prepare.outputs.tag != ''
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -92,6 +121,8 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build release
@@ -127,9 +158,12 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [prepare, build]
+    if: needs.prepare.outputs.tag != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/download-artifact@v4
         with:
           path: release-assets

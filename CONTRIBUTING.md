@@ -20,10 +20,24 @@ CI 会在 macOS / Linux / Windows 上执行同样的检查，并运行 `python3 
 
 ## 发布新版本
 
-1. 同步版本号与 changelog 模板：`python3 scripts/bump_version.py X.Y.Z`
-2. 填写 `CHANGELOG.md` 中新增版本的条目，运行上述提交前检查
-3. 在 GitHub 网页打开 **Actions → Release → Run workflow**（标签留空则取 `v<Cargo.toml version>`），工作流会构建三平台二进制包并从 `CHANGELOG.md` 提取 Release 说明
-4. `scripts/changelog_notes.py <tag>` 可本地预览生成的 Release 正文
+### 自动发布（推荐）
+
+合并到 `main` 后，Release 工作流会读取**最近一个 `vX.Y.Z` tag 以来的提交**，按 [Conventional Commits](https://www.conventionalcommits.org/) 自动决定版本级别，生成 `CHANGELOG.md` 条目、更新 `Cargo.toml` / `Cargo.lock` / README 徽章，提交 `chore(release): vX.Y.Z [skip release]` 并打 tag，随后构建并发布三平台二进制包：
+
+| 提交示例 | 版本级别 | 结果（以 `0.3.1` 为例） |
+| --- | --- | --- |
+| `feat(ssh): 支持代理转发` | minor | `0.4.0` |
+| `fix: 修正光标位置` / `perf: 缓存字形` | patch | `0.3.2` |
+| `feat!: 修改配置格式` 或正文含 `BREAKING CHANGE:` | major | `1.0.0` |
+| 正文含 `Release-As: 1.2.3` | 指定版本 | `1.2.3`（优先级最高） |
+| `docs:` / `chore:` / `ci:` / `test:` / `style:` | 不发布 | 仅运行 CI |
+
+- 提交中带 `[skip release]` 或为 `chore(release):` 的自动发版提交会被忽略；由 `GITHUB_TOKEN` 推送的 commit / tag 不会触发新的工作流，因此不会循环。
+- 若需要手动指定版本，仍可运行 `python3 scripts/bump_version.py X.Y.Z` 后自行打 tag 推送。
+
+### 手动发布
+
+在 GitHub 网页打开 **Actions → Release → Run workflow**（标签留空则取 `v<Cargo.toml version>`），工作流会构建三平台二进制包并从 `CHANGELOG.md` 提取 Release 说明。`scripts/changelog_notes.py <tag>` 可本地预览生成的 Release 正文；`python3 scripts/auto_bump.py --dry-run` 可预览下一次自动发版会计算出的版本与变更。
 
 ## 代码结构
 
@@ -60,7 +74,7 @@ scripts/                 # .app 打包、版本 bump、Release 说明提取与�
 
 1. 从 `main` 创建特性分支，保持改动聚焦于单一目标
 2. 为新功能或修复补充单元测试，并确保 `cargo clippy --all-targets -- -D warnings` 零警告
-3. 提交信息简洁清晰，例如 `feat: 支持 SFTP 文件夹上传`、`fix: 修正滚动区域光标位置`
+3. 提交信息遵循 Conventional Commits 格式（自动发版依据），例如 `feat: 支持 SFTP 文件夹上传`、`fix: 修正滚动区域光标位置`；纯文档 / CI / 重构类改动使用 `docs:` / `ci:` / `refactor:` 不会触发发版
 4. 在 PR 中说明改动动机、验证方式以及是否影响配置文件格式
 
 ## 报告问题
