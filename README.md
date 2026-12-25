@@ -1,41 +1,74 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/assets/keyterm.png" width="128" alt="Keyterm" />
+  <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/assets/keyterm.png" width="112" alt="Keyterm logo" />
 </p>
 
 <h1 align="center">Keyterm</h1>
+
+<p align="center"><strong>A native SSH host manager and terminal client, written in pure Rust.</strong></p>
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/version-0.3.1-blue" alt="version 0.3.1" />
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
   <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
 </p>
 
-A native SSH host launcher and terminal client built in pure Rust on top of [cpui](https://github.com/DEEIX-AI/cpui).
+---
 
-Store your SSH login details (host, port, username, password, private key, certificate, jump host, extra arguments) and double-click a host to connect. It uses a built-in SSH client (`russh` + `termwiz`) by default, with an option to switch to your system terminal. Available on macOS / Windows / Linux.
+Keyterm keeps your SSH login details in one place and connects with a double-click. It ships with an embedded SSH client (`russh` + `termwiz`) so no external `ssh` binary is required, while still letting you fall back to your system terminal whenever you want.
 
-## Features
+## Screenshots
 
-- **Host management**: full CRUD, groups, favorites, recent connections, search, live latency probing
-- **Two connection modes**
-  - Embedded client: pure Rust (`russh` + `termwiz`), no external `ssh` binary required; `known_hosts` verification (hashed, wildcard, SHA256 fingerprint confirmation), password / private key / certificate / ssh-agent / keyboard-interactive authentication, multiple session tabs
-  - System terminal: macOS Terminal.app / iTerm2, Windows cmd/PowerShell, Linux terminal emulators
-- **Built-in terminal experience**: ANSI true color, 2000-line scrollback, drag-to-select copy, smooth continuous Ctrl/⌘ + scroll font zoom, Ctrl+R and Ctrl+A..Z passthrough, automatic focus and scroll-to-bottom after login
-- **Command history suggestions**: lightweight popup populated from local `bash_history` / `zsh_history` / fish history and remote shell history (↑↓ to select, Tab/→ to accept, Esc to dismiss)
-- **SFTP upload**: upload individual files, multiple files, or entire folders to a remote directory from a connected session, creating directories recursively while preserving relative paths, with progress feedback
-- **tmux integration**: one-click switching between remote tmux sessions, one-click session creation, and a tmux keybinding cheat sheet from the bottom-left status bar (`⌘T` / `⌘⇧T`)
-- **OpenSSH config import**: parse `~/.ssh/config` or any OpenSSH config file via `ssh2-config`, with `Host` / `Match` / `Include`, first-match-wins semantics, port forwarding, and `ProxyJump`
-- **Themes & settings**: system / light / dark appearance, configurable UI and monospace fonts, terminal font size, history suggestions; switch between and import/export JSON host configuration files
-- **Localization**: follows your system language by default; supports 简体中文 / 繁體中文 / English / 日本語 / 한국어, switchable at runtime in settings
-- **Single instance**: launching again focuses the existing window; connect directly to a host from the command line
+<p align="center">
+  <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/01-hosts.png" width="960" alt="Keyterm host tree and overview" />
+</p>
+<p align="center"><sub>Host tree with groups, favorites, recent connections, and live latency</sub></p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/02-host-detail.png" width="100%" alt="Host details" />
+      <br /><sub>Host details, login command and quick actions</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/03-terminal.png" width="100%" alt="Embedded terminal" />
+      <br /><sub>Embedded terminal with ANSI colors and multiple session tabs</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/04-add-host.png" width="100%" alt="Add host dialog" />
+      <br /><sub>Add / edit host: keys, jump host, port forwarding and credentials</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/05-settings.png" width="100%" alt="Settings" />
+      <br /><sub>Settings: connection mode, history suggestions and shortcuts</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>Screenshots were captured against a local demo SSH server; host names, addresses and output are illustrative.</sub>
+
+## Highlights
+
+| | |
+|---|---|
+| **Host management** | Full CRUD, groups, favorites, recent connections, instant search, live TCP latency probing, OpenSSH `~/.ssh/config` import |
+| **Embedded SSH client** | Pure Rust (`russh` + `termwiz`): `known_hosts` verification (hashed, wildcard, SHA256 fingerprint prompt), password / private key / certificate / ssh-agent / keyboard-interactive authentication, multi-tab sessions |
+| **System terminal mode** | Switch to macOS Terminal.app / iTerm2, Windows cmd / PowerShell, or your Linux terminal emulator |
+| **Modern terminal** | ANSI true color, 2000-line scrollback, drag-to-select copy, smooth continuous Ctrl/⌘ + scroll font zoom, Ctrl+R and Ctrl+A..Z passthrough, auto-focus and scroll-to-bottom after login |
+| **Productivity** | Local + remote command history suggestions (ghost preview), SFTP file and folder upload, one-click tmux session switching / creation / cheat sheet |
+| **Personalization** | System / light / dark themes, configurable UI and monospace fonts, five UI languages (简体中文 / 繁體中文 / English / 日本語 / 한국어), multiple named JSON configuration files |
+| **Single instance** | Relaunching focuses the existing window; open a connection directly from the command line |
 
 ## Installation
 
-Requires Rust 1.85+ (edition 2024).
+Download a ready-made package from [GitHub Releases](https://github.com/renton1024/keyterm/releases) (macOS `.dmg` / `.zip`, Windows `.zip`, Linux `.tar.gz`, with `SHA256SUMS.txt`), or build from source with Rust 1.85+ (edition 2024):
 
 ```bash
 git clone https://github.com/renton1024/keyterm.git
@@ -51,11 +84,11 @@ The binary is written to `target/release/keyterm` (`target/release/keyterm.exe` 
 ./scripts/package_macos.sh
 ```
 
-This builds the release binary and creates `dist/keyterm.app` (with the application icon and version metadata), then reveals it in Finder without launching the app. Drag it into `/Applications` to install.
+This builds the release binary and creates `dist/keyterm.app` with the application icon and version metadata, then reveals it in Finder without launching it. Drag it into `/Applications` to install.
 
 ### Publishing a release (GitHub)
 
-Open **Actions → Release → Run workflow** on GitHub, optionally enter a tag (defaults to `v<version in Cargo.toml>`), choose draft / pre-release if needed, and run it. The workflow builds macOS (`.app` in `.zip` and `.dmg`), Windows (`.zip`), and Linux (`.tar.gz`) packages and publishes them as a GitHub Release with generated release notes. Pushing a `v*` tag triggers the same workflow automatically.
+Open **Actions → Release → Run workflow** on GitHub, optionally enter a tag (defaults to `v<version in Cargo.toml>`), choose draft / pre-release if needed, and run it. The workflow builds all three platforms and publishes a GitHub Release with notes generated from `CHANGELOG.md`. Pushing a `v*` tag triggers the same workflow automatically. `scripts/bump_version.py <X.Y.Z>` keeps version numbers in sync.
 
 For development:
 
@@ -64,6 +97,7 @@ cargo run
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+python3 -m unittest discover -s scripts
 ```
 
 ## Usage
@@ -76,7 +110,7 @@ keyterm --help           # show help
 keyterm --version        # show version
 ```
 
-### Window shortcuts
+### Keyboard shortcuts
 
 | Shortcut | Action |
 |---|---|
@@ -92,7 +126,7 @@ keyterm --version        # show version
 | `⌘⇧T` | Create tmux session |
 | `↑↓ / ←→ / Enter` | Navigate the left host tree and connect |
 
-Hold `Ctrl` and scroll in the terminal for continuous font zoom; drag to select text and copy it.
+Hold `Ctrl` and scroll in the terminal for continuous font zoom (on macOS `⌘` + scroll and pinch work too); drag to select text and copy it.
 
 ## Configuration
 
@@ -105,10 +139,10 @@ Hosts and settings are stored as plain-text JSON in:
 | Linux | `$XDG_CONFIG_HOME/keyterm/` (default `~/.config/keyterm/`) |
 
 - `hosts.json`: host list (with optional `password` / `passphrase` fields)
-- `settings.json`: appearance, fonts, connection mode, history suggestions, and other settings
+- `settings.json`: appearance, fonts, connection mode, history suggestions, language, active config file
 - `ipc.token`: single-instance IPC token
 
-> **Security note**: Keyterm intentionally stores configuration in plain text, including passwords and key passphrases if you choose to remember them. Passwords are never passed on the `ssh` command line or exposed in the process list, but please protect the permissions of your config files and never commit a `hosts.json` containing real credentials to a public repository.
+> **Security note**: Keyterm intentionally stores configuration in plain text, including passwords and key passphrases if you choose to remember them. On Unix, config files are restricted to `0600` and the config directory to `0700`. Passwords are never passed on the `ssh` command line or exposed in the process list, but please protect your config directory and never commit a `hosts.json` containing real credentials to a public repository.
 
 The single-instance IPC port defaults to `47311` and can be overridden with `KEYTERM_IPC_PORT`.
 
@@ -125,7 +159,7 @@ The single-instance IPC port defaults to `47311` and can be overridden with `KEY
 
 ## Contributing
 
-Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) (中文) first.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
