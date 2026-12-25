@@ -199,10 +199,10 @@ pub fn show(
                 if let Some(session) = manager.active() {
                     if ui
                         .button("")
-                        .icon(IconName::Upload)
+                        .icon(IconName::FolderOpen)
                         .icon_only()
                         .ghost()
-                        .tooltip(tr!("SFTP 上传文件 / 文件夹到远端"))
+                        .tooltip(tr!("SFTP 文件管理（⌘⇧S）"))
                         .clicked()
                     {
                         action = TerminalAction::OpenSftp;

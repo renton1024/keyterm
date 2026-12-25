@@ -84,6 +84,22 @@ pub fn show(
 
             if ui
                 .button("")
+                .icon(IconName::FolderOpen)
+                .icon_only()
+                .ghost()
+                .disabled(!tmux_available)
+                .tooltip(if tmux_available {
+                    tr!("SFTP 文件管理（⌘⇧S）")
+                } else {
+                    tr!("SFTP 文件管理（需先在内嵌终端连接主机）")
+                })
+                .clicked()
+            {
+                action = Action::ToggleSftp;
+            }
+
+            if ui
+                .button("")
                 .icon(IconName::Layers)
                 .icon_only()
                 .ghost()

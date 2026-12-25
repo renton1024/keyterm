@@ -7,7 +7,7 @@ pub mod editor;
 pub mod footer;
 pub mod host_detail;
 pub mod settings_dialog;
-pub mod sftp_dialog;
+pub mod sftp_panel;
 pub mod sidebar;
 pub mod terminal_view;
 pub mod tmux_dialog;
@@ -27,7 +27,6 @@ pub const IMPORT_FILE_DIALOG: &str = "import-json";
 pub const EXPORT_FILE_DIALOG: &str = "export-json";
 pub const CONFIG_FILE_DIALOG: &str = "load-config";
 pub const SSH_CONFIG_FILE_DIALOG: &str = "import-ssh-config";
-pub const SFTP_DIALOG: &str = "sftp-upload";
 pub const SFTP_FILES_DIALOG: &str = "sftp-files";
 pub const SFTP_FOLDER_DIALOG: &str = "sftp-folder";
 pub const TMUX_SESSIONS_DIALOG: &str = "tmux-sessions";
@@ -86,4 +85,5 @@ pub enum Action {
     TmuxNew,
     TmuxCreate(String),
     TmuxKeys,
+    ToggleSftp,
 }

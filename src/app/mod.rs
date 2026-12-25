@@ -18,7 +18,7 @@ use crate::ui::TreeKey;
 use crate::ui::credential_dialog::CredentialState;
 use crate::ui::editor::EditorState;
 use crate::ui::settings_dialog::SettingsTab;
-use crate::ui::sftp_dialog::SftpState;
+use crate::ui::sftp_panel::SftpPanelState;
 use crate::ui::terminal_view::{self, TerminalViewState};
 use crate::ui::tmux_dialog::TmuxState;
 
@@ -71,7 +71,7 @@ pub struct Launcher {
     pub(super) sessions: SessionManager,
     pub(super) terminal_open: bool,
     pub(super) terminal_view: TerminalViewState,
-    pub(super) sftp: SftpState,
+    pub(super) sftp: SftpPanelState,
     pub(super) tmux: TmuxState,
     /// 滚轮缩放产生的新字号待防抖落盘，避免每帧写 settings.json。
     pub(super) font_dirty: bool,
@@ -117,7 +117,7 @@ impl Launcher {
             sessions: SessionManager::new(),
             terminal_open: false,
             terminal_view: TerminalViewState::default(),
-            sftp: SftpState::default(),
+            sftp: SftpPanelState::default(),
             tmux: TmuxState::default(),
             font_dirty: false,
             last_font_change: Instant::now(),
@@ -264,6 +264,9 @@ impl Launcher {
                     },
                 );
                 self.terminal_open = true;
+                if let Some(session) = self.sessions.active_mut() {
+                    session.probe_cwd();
+                }
                 Ok(())
             }
             ConnectionMode::SystemTerminal => ssh::launch(&resolved, &self.settings),

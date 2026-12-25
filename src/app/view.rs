@@ -6,12 +6,13 @@ use crate::embedded::terminal;
 use crate::embedded::tmux;
 use crate::model::new_id;
 use crate::ssh_config;
-use crate::ui::sftp_dialog::SftpAction;
+use crate::ui::sftp_panel::SftpPanelAction;
 use crate::ui::terminal_view::TerminalAction;
 use crate::ui::tmux_dialog::{TmuxAction, TmuxFormAction};
 use crate::ui::{
     self, ABOUT_DIALOG, Action, CREDENTIAL_DIALOG, DELETE_DIALOG, EDITOR_DIALOG, SETTINGS_DIALOG,
-    SFTP_DIALOG, TMUX_CREATE_DIALOG, TMUX_KEYS_DIALOG, TMUX_RENAME_DIALOG, TMUX_SESSIONS_DIALOG,
+    SFTP_FILES_DIALOG, SFTP_FOLDER_DIALOG, TMUX_CREATE_DIALOG, TMUX_KEYS_DIALOG,
+    TMUX_RENAME_DIALOG, TMUX_SESSIONS_DIALOG,
 };
 
 use super::{Launcher, Notice, NoticeKind};
@@ -27,7 +28,8 @@ impl Launcher {
             || ui.is_dialog_open(CREDENTIAL_DIALOG)
             || ui.is_dialog_open(DELETE_DIALOG)
             || ui.is_dialog_open(SETTINGS_DIALOG)
-            || ui.is_dialog_open(SFTP_DIALOG)
+            || ui.is_dialog_open(SFTP_FILES_DIALOG)
+            || ui.is_dialog_open(SFTP_FOLDER_DIALOG)
             || ui.is_dialog_open(TMUX_SESSIONS_DIALOG)
             || ui.is_dialog_open(TMUX_CREATE_DIALOG)
             || ui.is_dialog_open(TMUX_RENAME_DIALOG)
@@ -54,6 +56,9 @@ impl Launcher {
                     self.terminal_open = false;
                 }
             }
+            if ui.shortcut_pressed(Shortcut::command('s').shift()) {
+                self.dispatch(ui, Action::ToggleSftp, toasts);
+            }
             return;
         }
         let active = self.selected_host();
@@ -78,8 +83,60 @@ impl Launcher {
         }
     }
 
+    /// 打开当前会话的右侧 SFTP 面板，并定位到终端所在目录。
+    pub(super) fn open_sftp_for_active(&mut self) {
+        let Some(session) = self.sessions.active() else {
+            return;
+        };
+        let label = format!(
+            "{}@{}:{}",
+            session.host.user, session.host.host, session.host.port
+        );
+        let id = session.id.clone();
+        let cwd = session.remote_cwd.clone();
+        self.sftp.open(id, label, cwd);
+        self.sftp.sync_cwd_pending = true;
+        if let Some(session) = self.sessions.active_mut() {
+            session.probe_cwd();
+        }
+        if let Some(session) = self.sessions.active() {
+            session.start_sftp_list(self.sftp.current_dir.clone());
+        }
+    }
+
     /// 渲染主窗口与各对话框，并把用户意图交给 `dispatch`。
     pub(super) fn render(&mut self, ui: &mut Ui<'_>, toasts: &mut Vec<Notice>) {
+        let dropped_files = ui.dropped_files().to_vec();
+        let active_session_id = self.sessions.active().map(|s| s.id.clone());
+        if self.sftp.open && active_session_id.as_deref() != self.sftp.session_id.as_deref() {
+            self.sftp.close();
+        }
+        let sftp_events = self
+            .sessions
+            .active_mut()
+            .map(|s| std::mem::take(&mut s.sftp_events))
+            .unwrap_or_default();
+        for event in sftp_events {
+            if let Some(id) = &active_session_id
+                && self.sftp.apply_event(event, id)
+                && let Some(session) = self.sessions.active()
+            {
+                session.start_sftp_list(self.sftp.current_dir.clone());
+            }
+        }
+        if self.sftp.open
+            && self.sftp.sync_cwd_pending
+            && let Some(cwd) = self.sessions.active().and_then(|s| s.remote_cwd.clone())
+        {
+            self.sftp.sync_cwd_pending = false;
+            if cwd != self.sftp.current_dir {
+                self.sftp.navigate(cwd.clone());
+                if let Some(session) = self.sessions.active() {
+                    session.start_sftp_list(cwd);
+                }
+            }
+        }
+
         let latencies = self.latency.snapshot();
         let probing = self.latency.has_pending();
         let collapsed = self.sidebar_collapsed;
@@ -153,19 +210,56 @@ impl Launcher {
                     }
                 })
                 .second(|ui| {
-                    if self.terminal_open && !self.sessions.is_empty() {
-                        let action = ui::terminal_view::show(
+                    let mut terminal_action = TerminalAction::None;
+                    let mut main_action = Action::None;
+                    let mut sftp_action = SftpPanelAction::None;
+                    if self.sftp.open && self.sftp.session_id.is_some() {
+                        let mut sftp_width = self.sftp.width;
+                        ui.resizable(&mut sftp_width)
+                            .size_second()
+                            .min(280.0)
+                            .max(620.0)
+                            .min_rest(420.0)
+                            .first(|ui| {
+                                if self.terminal_open && !self.sessions.is_empty() {
+                                    terminal_action = ui::terminal_view::show(
+                                        ui,
+                                        &mut self.sessions,
+                                        &mut self.terminal_view,
+                                        self.settings.terminal_font_size,
+                                        self.settings.history_suggest,
+                                    );
+                                } else {
+                                    self.terminal_open = false;
+                                    let selected = self.selected_host();
+                                    main_action = ui::host_detail::show(
+                                        ui,
+                                        selected.as_ref(),
+                                        &latencies,
+                                        self.config.hosts.len(),
+                                        self.favorite_count(),
+                                        self.group_count(),
+                                        self.settings.connect_timeout,
+                                    );
+                                }
+                            })
+                            .second(|ui| {
+                                sftp_action =
+                                    ui::sftp_panel::show(ui, &mut self.sftp, &dropped_files);
+                            });
+                        self.sftp.width = sftp_width;
+                    } else if self.terminal_open && !self.sessions.is_empty() {
+                        terminal_action = ui::terminal_view::show(
                             ui,
                             &mut self.sessions,
                             &mut self.terminal_view,
                             self.settings.terminal_font_size,
                             self.settings.history_suggest,
                         );
-                        self.dispatch_terminal(ui, action, toasts);
                     } else {
                         self.terminal_open = false;
                         let selected = self.selected_host();
-                        let action = ui::host_detail::show(
+                        main_action = ui::host_detail::show(
                             ui,
                             selected.as_ref(),
                             &latencies,
@@ -174,8 +268,10 @@ impl Launcher {
                             self.group_count(),
                             self.settings.connect_timeout,
                         );
-                        self.dispatch(ui, action, toasts);
                     }
+                    self.dispatch_terminal(ui, terminal_action, toasts);
+                    self.dispatch(ui, main_action, toasts);
+                    self.dispatch_sftp(ui, sftp_action, toasts);
                 });
 
             if !collapsed {
@@ -225,37 +321,6 @@ impl Launcher {
             has_ssh_config,
         );
         self.dispatch(ui, action, toasts);
-
-        let status = self
-            .sessions
-            .active()
-            .and_then(|session| session.sftp_status.as_ref());
-        match ui::sftp_dialog::show(ui, &mut self.sftp, status) {
-            SftpAction::None => {}
-            SftpAction::Close => {
-                ui.close_dialog(SFTP_DIALOG);
-                self.sftp.clear();
-            }
-            SftpAction::Start {
-                session_id,
-                paths,
-                remote_dir,
-            } => {
-                if let Some(session) = self
-                    .sessions
-                    .sessions
-                    .iter_mut()
-                    .find(|s| s.id == session_id)
-                {
-                    session.sftp_status = None;
-                    session.start_sftp_upload(paths, remote_dir);
-                    toasts.push(Notice::success(tr!("已开始 SFTP 上传")));
-                }
-            }
-        }
-        if self.sftp.session_id.is_some() && !ui.is_dialog_open(SFTP_DIALOG) {
-            self.sftp.clear();
-        }
 
         let (tmux_sessions, tmux_error) = match self.sessions.active() {
             Some(session) => (
@@ -406,15 +471,41 @@ impl Launcher {
                     self.persist(tr!("已记住登录密码，下次连接将自动登录"));
                 }
             }
-            TerminalAction::OpenSftp => {
+            TerminalAction::OpenSftp => self.open_sftp_for_active(),
+        }
+    }
+
+    fn dispatch_sftp(
+        &mut self,
+        ui: &mut Ui<'_>,
+        action: SftpPanelAction,
+        toasts: &mut Vec<Notice>,
+    ) {
+        match action {
+            SftpPanelAction::None => {}
+            SftpPanelAction::Close => self.sftp.close(),
+            SftpPanelAction::List(path) => {
                 if let Some(session) = self.sessions.active() {
-                    let label = format!(
-                        "{}@{}:{}",
-                        session.host.user, session.host.host, session.host.port
-                    );
-                    self.sftp.begin(session.id.clone(), label);
-                    ui.open_dialog(SFTP_DIALOG);
+                    session.start_sftp_list(path);
                 }
+            }
+            SftpPanelAction::Upload { paths, remote_dir } => {
+                if let Some(session) = self.sessions.active() {
+                    session.start_sftp_upload(paths, remote_dir);
+                } else {
+                    toasts.push(Notice::danger(tr!("请先在内嵌终端连接主机")));
+                }
+            }
+            SftpPanelAction::SyncCwd => {
+                self.sftp.sync_cwd_pending = true;
+                if let Some(session) = self.sessions.active_mut() {
+                    session.probe_cwd();
+                    session.start_sftp_list(self.sftp.current_dir.clone());
+                }
+            }
+            SftpPanelAction::CopyText(text) => {
+                ui.copy_text(&text);
+                toasts.push(Notice::success(tr!("已复制远端路径到剪贴板")));
             }
         }
     }

@@ -1,11 +1,12 @@
 //! russh 客户端会话：主机密钥校验、认证、PTY shell 与双向数据流。
 
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use russh::client;
+use russh::client::{self, Handle};
 use russh::keys::PublicKeyOrCertificate;
 use russh::{ChannelMsg, Disconnect, Error as RusshError};
+use russh_sftp::client::SftpSession;
 use tokio::sync::{mpsc as tokio_mpsc, oneshot};
 
 #[path = "session_auth.rs"]
@@ -15,9 +16,10 @@ mod session_commands;
 
 use crate::model::Host;
 
+use super::cwd::{self, CwdFilter};
 use super::history::{self, HistoryStore};
 use super::known_hosts::{self, HostKeyInfo, HostKeyStatus};
-use super::sftp::{SftpEvent, SftpUploadRequest};
+use super::sftp::{SftpEvent, SftpRequest, SftpUploadRequest};
 use super::terminal::TerminalScreen;
 use super::tmux::{TmuxRequest, TmuxSession};
 
@@ -116,8 +118,14 @@ pub struct EmbeddedSession {
     pub screen: TerminalScreen,
     pub events: Receiver<SessionEvent>,
     pub control: tokio_mpsc::UnboundedSender<Control>,
-    pub sftp_tx: tokio_mpsc::UnboundedSender<SftpUploadRequest>,
-    pub sftp_status: Option<SftpEvent>,
+    pub sftp_tx: tokio_mpsc::UnboundedSender<SftpRequest>,
+    /// 待 UI 消费的 SFTP 列表与传输事件。
+    pub sftp_events: Vec<SftpEvent>,
+    /// 远端 shell 当前工作目录（由 OSC 7 上报）。
+    pub remote_cwd: Option<String>,
+    cwd_filter: CwdFilter,
+    /// 查询当前目录时暂时屏蔽回显，收到 OSC 7 或超时后恢复。
+    cwd_probe_until: Option<Instant>,
     pub tmux_tx: tokio_mpsc::UnboundedSender<TmuxRequest>,
     pub tmux_sessions: Option<Vec<TmuxSession>>,
     pub tmux_error: Option<String>,
@@ -161,9 +169,20 @@ impl EmbeddedSession {
         let _ = self.control.send(Control::Disconnect);
     }
 
+    /// 请求后台 SFTP 任务列出远端目录。
+    pub fn start_sftp_list(&self, path: String) {
+        let _ = self.sftp_tx.send(SftpRequest::List { path });
+    }
+
     /// 将文件/文件夹上传请求交给后台 SFTP 任务。
     pub fn start_sftp_upload(&self, paths: Vec<std::path::PathBuf>, remote_dir: String) {
-        let _ = self.sftp_tx.send(SftpUploadRequest { paths, remote_dir });
+        let _ = self.sftp_tx.send(SftpRequest::Upload { paths, remote_dir });
+    }
+
+    /// 主动向 shell 查询一次当前目录，并屏蔽本次命令的回显。
+    pub fn probe_cwd(&mut self) {
+        self.cwd_probe_until = Some(Instant::now());
+        self.send_command(cwd::CWD_PROBE);
     }
 
     /// 发送一条完整的远端命令（不写入本地命令历史、不干扰候选提示）。
@@ -263,15 +282,28 @@ impl EmbeddedSession {
             match event {
                 SessionEvent::Status(status) => self.status = status,
                 SessionEvent::Output(bytes) => {
-                    self.screen.process(&bytes);
-                    self.sync_input_line();
+                    let (filtered, cwd) = self.cwd_filter.feed(&bytes);
+                    if let Some(cwd) = cwd {
+                        self.remote_cwd = Some(cwd);
+                        self.cwd_probe_until = None;
+                        // 含 OSC 的包往往还混有 ZLE 回显与重绘，整包丢弃；随后的提示符会照常显示。
+                        continue;
+                    }
+                    // 查询目录期间丢弃 ZLE / PTY 回显，只保留 OSC 之后的提示符。
+                    if cwd::probe_active(&mut self.cwd_probe_until) {
+                        continue;
+                    }
+                    if !filtered.is_empty() {
+                        self.screen.process(&filtered);
+                        self.sync_input_line();
+                    }
                 }
                 SessionEvent::Prompt(prompt) => self.prompt = Some(prompt),
                 SessionEvent::Banner(banner) => self.banner = Some(banner),
                 SessionEvent::History(lines) => self.history.merge(lines),
                 SessionEvent::Sftp(event) => {
                     match &event {
-                        SftpEvent::Finished { files, bytes } => {
+                        SftpEvent::Finished { files, bytes, .. } => {
                             let line = tfn!("\r\n\x1b[90m[SFTP 上传完成：{files} 个文件，{} 字节]\x1b[0m\r\n", files => files ; bytes);
                             self.screen.process(line.as_bytes());
                         }
@@ -282,7 +314,7 @@ impl EmbeddedSession {
                         }
                         _ => {}
                     }
-                    self.sftp_status = Some(event);
+                    self.sftp_events.push(event);
                 }
                 SessionEvent::TmuxList(result) => match result {
                     Ok(sessions) => {
@@ -411,7 +443,10 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
         events: event_rx,
         control: control_tx,
         sftp_tx,
-        sftp_status: None,
+        sftp_events: Vec::new(),
+        remote_cwd: None,
+        cwd_filter: CwdFilter::default(),
+        cwd_probe_until: None,
         tmux_tx,
         tmux_sessions: None,
         tmux_error: None,
@@ -449,7 +484,7 @@ async fn run(
     options: SessionOptions,
     events: EventSender,
     mut control: ControlReceiver,
-    mut sftp_requests: tokio_mpsc::UnboundedReceiver<SftpUploadRequest>,
+    mut sftp_requests: tokio_mpsc::UnboundedReceiver<SftpRequest>,
     mut tmux_requests: tokio_mpsc::UnboundedReceiver<TmuxRequest>,
 ) {
     let SessionOptions {
@@ -525,11 +560,11 @@ async fn run(
         finish(&events, tfn!("启动 shell 失败：{err}", err => err));
         return;
     }
-
     // 独立任务持有 Handle：主循环只通过 channel 与远端交互，
     // 因此可以在后台静默拉取远端历史，不干扰主 shell 的 PTY。
     let (disconnect_tx, mut disconnect_rx) = oneshot::channel::<()>();
     let history_events = events.clone();
+    let mut sftp_session: Option<SftpSession> = None;
     tokio::spawn(async move {
         if fetch_remote_history {
             let lines = session_commands::fetch_remote_history_cmd(&mut session).await;
@@ -540,8 +575,19 @@ async fn run(
                 _ = &mut disconnect_rx => break,
                 request = sftp_requests.recv() => {
                     match request {
-                        Some(request) => {
-                            super::sftp::upload(&mut session, request, history_events.clone()).await;
+                        Some(SftpRequest::List { path }) => {
+                            if let Some(sftp) = ensure_sftp(&mut session, &mut sftp_session, &history_events).await {
+                                super::sftp::list(sftp, &path, &history_events).await;
+                            }
+                        }
+                        Some(SftpRequest::Upload { paths, remote_dir }) => {
+                            if let Some(sftp) = ensure_sftp(&mut session, &mut sftp_session, &history_events).await {
+                                super::sftp::upload(
+                                    sftp,
+                                    SftpUploadRequest { paths, remote_dir },
+                                    &history_events,
+                                ).await;
+                            }
                         }
                         None => break,
                     }
@@ -621,6 +667,24 @@ async fn run(
         let _ = disconnect_tx.send(());
     }
     finish(&events, tr!("会话结束").to_string());
+}
+
+/// 懒加载并复用持久 SFTP 子系统会话。
+async fn ensure_sftp<'a>(
+    session: &mut Handle<ClientHandler>,
+    slot: &'a mut Option<SftpSession>,
+    events: &EventSender,
+) -> Option<&'a SftpSession> {
+    if slot.is_none() {
+        match super::sftp::open(session).await {
+            Ok(sftp) => *slot = Some(sftp),
+            Err(err) => {
+                let _ = events.send(SessionEvent::Sftp(SftpEvent::Failed(err)));
+                return None;
+            }
+        }
+    }
+    slot.as_ref()
 }
 
 fn finish(events: &EventSender, reason: String) {

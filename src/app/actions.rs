@@ -271,6 +271,13 @@ impl Launcher {
                 }
             }
             Action::TmuxKeys => ui.open_dialog(TMUX_KEYS_DIALOG),
+            Action::ToggleSftp => {
+                if self.sftp.open {
+                    self.sftp.close();
+                } else {
+                    self.open_sftp_for_active();
+                }
+            }
             Action::OpenAbout => ui.open_dialog(ABOUT_DIALOG),
         }
     }

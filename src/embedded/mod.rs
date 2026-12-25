@@ -1,5 +1,6 @@
 //! 内置 SSH 客户端与内嵌终端会话管理。
 
+pub mod cwd;
 pub mod history;
 pub mod known_hosts;
 pub mod session;
