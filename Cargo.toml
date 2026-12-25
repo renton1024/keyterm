@@ -37,6 +37,9 @@ russh-sftp = "4.0"
 # 终端仿真状态机（替代 vt100）
 termwiz = "0.23.3"
 
+[dev-dependencies]
+rand = { version = "0.10", features = ["thread_rng"] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

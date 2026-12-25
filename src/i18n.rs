@@ -241,7 +241,7 @@ mod tests {
                 keys,
                 "translation key mismatch for {lang:?}"
             );
-            for key in keys {
+            for key in &keys {
                 let zh = tables::lookup(Lang::ZhCn, key);
                 let tr = tables::lookup(lang, key);
                 assert_eq!(
