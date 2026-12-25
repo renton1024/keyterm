@@ -53,6 +53,10 @@ The binary is written to `target/release/keyterm` (`target/release/keyterm.exe` 
 
 This builds the release binary and creates `dist/keyterm.app` (with the application icon and version metadata), then reveals it in Finder without launching the app. Drag it into `/Applications` to install.
 
+### Publishing a release (GitHub)
+
+Open **Actions → Release → Run workflow** on GitHub, optionally enter a tag (defaults to `v<version in Cargo.toml>`), choose draft / pre-release if needed, and run it. The workflow builds macOS (`.app` in `.zip` and `.dmg`), Windows (`.zip`), and Linux (`.tar.gz`) packages and publishes them as a GitHub Release with generated release notes. Pushing a `v*` tag triggers the same workflow automatically.
+
 For development:
 
 ```bash

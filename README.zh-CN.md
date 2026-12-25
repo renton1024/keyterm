@@ -53,6 +53,10 @@ cargo build --release
 
 该脚本编译 release 版本并生成 `dist/keyterm.app`（含应用图标与版本信息），随后在访达中定位到该包但不会自动启动程序；将 `.app` 拖入「应用程序」即可安装。
 
+### 在 GitHub 上发布新版本
+
+在 GitHub 网页打开 **Actions → Release → Run workflow**，按需填写版本标签（留空则使用 `v<Cargo.toml 版本号>`）与草稿/预发布选项并运行。工作流会构建 macOS（`.zip` 与 `.dmg`，内含 `.app`）、Windows（`.zip`）和 Linux（`.tar.gz`）二进制包，并自动创建带更新说明的 GitHub Release。推送 `v*` 标签也会自动触发同一流程。
+
 开发调试：
 
 ```bash

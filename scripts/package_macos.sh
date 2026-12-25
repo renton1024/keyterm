@@ -17,7 +17,17 @@ if [[ -z "$VERSION" ]]; then
     exit 1
 fi
 
-if [[ "${1:-}" != "--skip-build" ]]; then
+SKIP_BUILD=0
+REVEAL=1
+for arg in "$@"; do
+    case "$arg" in
+        --skip-build) SKIP_BUILD=1 ;;
+        --no-reveal) REVEAL=0 ;;
+        *) echo "error: unknown option: $arg" >&2; exit 1 ;;
+    esac
+done
+
+if [[ "$SKIP_BUILD" -eq 0 ]]; then
     cargo build --release
 fi
 
@@ -49,4 +59,6 @@ codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || {
 }
 
 echo "Packaged: $APP (version $VERSION)"
-open -R "$APP"
+if [[ "$REVEAL" -eq 1 ]]; then
+    open -R "$APP"
+fi
