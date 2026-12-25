@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      overwrite:
+        description: "Delete and recreate an existing release with the same tag"
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
@@ -39,14 +44,32 @@ jobs:
       - id: tag
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_OVERWRITE: ${{ inputs.overwrite }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           if [[ -n "$INPUT_TAG" ]]; then
             TAG="$INPUT_TAG"
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             TAG="$GITHUB_REF_NAME"
           else
-            VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
             TAG="v$VERSION"
+          fi
+          if [[ ! "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "error: invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$TAG" != "v$VERSION" ]]; then
+            echo "error: tag $TAG does not match Cargo.toml version $VERSION" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$INPUT_OVERWRITE" != "true" ]]; then
+              echo "error: release $TAG already exists; set overwrite=true to recreate it" >&2
+              exit 1
+            fi
+            echo "Deleting existing release $TAG (overwrite=true)"
+            gh release delete "$TAG" --yes
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Release tag: $TAG"
@@ -110,6 +133,8 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Generate checksums
+        run: (cd release-assets && sha256sum keyterm-* > SHA256SUMS.txt)
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
