@@ -45,6 +45,14 @@ cargo build --release
 
 构建产物位于 `target/release/keyterm`（Windows 为 `target/release/keyterm.exe`）。
 
+### macOS `.app` 打包
+
+```bash
+./scripts/package_macos.sh
+```
+
+该脚本编译 release 版本并生成 `dist/keyterm.app`（含应用图标与版本信息），随后在访达中定位到该包但不会自动启动程序；将 `.app` 拖入「应用程序」即可安装。
+
 开发调试：
 
 ```bash

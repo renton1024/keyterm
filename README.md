@@ -45,6 +45,14 @@ cargo build --release
 
 The binary is written to `target/release/keyterm` (`target/release/keyterm.exe` on Windows).
 
+### macOS `.app` bundle
+
+```bash
+./scripts/package_macos.sh
+```
+
+This builds the release binary and creates `dist/keyterm.app` (with the application icon and version metadata), then reveals it in Finder without launching the app. Drag it into `/Applications` to install.
+
 For development:
 
 ```bash
