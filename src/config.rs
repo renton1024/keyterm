@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::embedded::history::HistorySource;
 use crate::model::{Host, new_id};
+use crate::private_fs::{private_dir, private_file};
 
 /// 明文保存的主机列表配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -229,6 +230,7 @@ pub fn load_from(path: &Path) -> Result<Config, String> {
     if !path.exists() {
         return Ok(Config::default());
     }
+    private_file(path);
     let text = std::fs::read_to_string(path)
         .map_err(|e| tfn!("读取配置失败 ({}): {e}", e => e ; path.display()))?;
     serde_json::from_str(&text).map_err(|e| tfn!("解析配置失败 ({}): {e}", e => e ; path.display()))
@@ -245,23 +247,27 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| tfn!("创建配置目录失败 ({}): {e}", e => e ; parent.display()))?;
+        private_dir(parent);
     }
     let mut tmp_name = path.as_os_str().to_os_string();
     tmp_name.push(".tmp");
     let tmp = PathBuf::from(tmp_name);
     std::fs::write(&tmp, text)
         .map_err(|e| tfn!("写入配置失败 ({}): {e}", e => e ; tmp.display()))?;
+    private_file(&tmp);
     if path.exists() {
         let mut bak_name = path.as_os_str().to_os_string();
         bak_name.push(".bak");
         let bak = PathBuf::from(bak_name);
         let _ = std::fs::copy(path, &bak);
+        private_file(&bak);
         // Windows 上 rename 无法覆盖已存在文件，先移除旧文件。
         std::fs::remove_file(path)
             .map_err(|e| tfn!("替换配置失败 ({}): {e}", e => e ; path.display()))?;
     }
     std::fs::rename(&tmp, path)
         .map_err(|e| tfn!("保存配置失败 ({}): {e}", e => e ; path.display()))?;
+    private_file(path);
     Ok(())
 }
 
@@ -272,6 +278,7 @@ pub fn load_settings() -> Settings {
     if !path.exists() {
         return Settings::default();
     }
+    private_file(&path);
     std::fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -289,7 +296,9 @@ pub fn save_settings(settings: &Settings) -> Result<(), String> {
 pub fn export_to(config: &Config, path: &Path) -> Result<(), String> {
     let text =
         serde_json::to_string_pretty(config).map_err(|e| tfn!("序列化配置失败: {e}", e => e))?;
-    std::fs::write(path, text).map_err(|e| tfn!("导出失败 ({}): {e}", e => e ; path.display()))
+    std::fs::write(path, text).map_err(|e| tfn!("导出失败 ({}): {e}", e => e ; path.display()))?;
+    private_file(path);
+    Ok(())
 }
 
 /// 从 JSON 文件读取主机列表，返回 (有效主机, 跳过数量)。
@@ -399,6 +408,18 @@ mod tests {
         assert_eq!(loaded.hosts.len(), 1);
         assert_eq!(loaded.hosts[0].name, "demo");
         assert!(dir.join("my-hosts.json.bak").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir), 0o700);
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&dir.join("my-hosts.json.bak")), 0o600);
+            let exported = dir.join("export.json");
+            export_to(&cfg, &exported).unwrap();
+            assert_eq!(mode(&exported), 0o600);
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

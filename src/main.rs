@@ -7,6 +7,7 @@ mod icon;
 mod ipc;
 mod latency;
 mod model;
+mod private_fs;
 mod ssh;
 mod ssh_config;
 mod theme;

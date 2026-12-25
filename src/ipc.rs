@@ -128,7 +128,10 @@ fn token() -> Option<String> {
         }
     }
     let generated = format!("{}-{}", new_id(), std::process::id());
-    std::fs::create_dir_all(path.parent()?).ok()?;
+    let dir = path.parent()?;
+    std::fs::create_dir_all(dir).ok()?;
+    crate::private_fs::private_dir(dir);
     std::fs::write(&path, &generated).ok()?;
+    crate::private_fs::private_file(&path);
     Some(generated)
 }
