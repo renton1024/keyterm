@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.3] - 2026-12-25
+
+### Fixed
+
+- **i18n**: remove hardcoded Chinese from English UI
+
 ## [0.3.2] - 2026-12-25
 
 ### Fixed
