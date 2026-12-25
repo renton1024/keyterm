@@ -1,0 +1,377 @@
+use cpui::{IconName, Key, Shortcut, Ui};
+
+use crate::config;
+use crate::embedded::session::SessionStatus;
+use crate::embedded::terminal;
+use crate::embedded::tmux;
+use crate::model::new_id;
+use crate::ssh_config;
+use crate::ui::sftp_dialog::SftpAction;
+use crate::ui::terminal_view::TerminalAction;
+use crate::ui::tmux_dialog::TmuxAction;
+use crate::ui::{
+    self, ABOUT_DIALOG, Action, CREDENTIAL_DIALOG, DELETE_DIALOG, EDITOR_DIALOG, SETTINGS_DIALOG,
+    SFTP_DIALOG, TMUX_KEYS_DIALOG, TMUX_SESSIONS_DIALOG,
+};
+
+use super::{Launcher, Notice, NoticeKind};
+
+const COLLAPSED_WIDTH: f32 = 40.0;
+const MIN_SIDEBAR_WIDTH: f32 = 200.0;
+const MAX_SIDEBAR_WIDTH: f32 = 420.0;
+
+impl Launcher {
+    /// 全局快捷键；弹窗打开时不响应，避免与表单输入冲突。
+    pub(super) fn handle_shortcuts(&mut self, ui: &mut Ui<'_>, toasts: &mut Vec<Notice>) {
+        if ui.is_dialog_open(EDITOR_DIALOG)
+            || ui.is_dialog_open(CREDENTIAL_DIALOG)
+            || ui.is_dialog_open(DELETE_DIALOG)
+            || ui.is_dialog_open(SETTINGS_DIALOG)
+            || ui.is_dialog_open(SFTP_DIALOG)
+            || ui.is_dialog_open(TMUX_SESSIONS_DIALOG)
+            || ui.is_dialog_open(TMUX_KEYS_DIALOG)
+            || ui.is_dialog_open(ABOUT_DIALOG)
+        {
+            return;
+        }
+        if ui.shortcut_pressed(Shortcut::command('0')) {
+            self.dispatch(ui, Action::ResetFontSize, toasts);
+        }
+        if self.terminal_open && !self.sessions.is_empty() {
+            if ui.shortcut_pressed(Shortcut::command('t').shift()) {
+                self.dispatch(ui, Action::TmuxNew, toasts);
+            } else if ui.shortcut_pressed(Shortcut::command('t')) {
+                self.dispatch(ui, Action::TmuxSessions, toasts);
+            }
+            if ui.shortcut_pressed(Shortcut::command('w')) {
+                self.terminal_view.clear_selection();
+                if let Some(id) = self.sessions.active().map(|s| s.id.clone()) {
+                    self.sessions.close(&id);
+                }
+                if self.sessions.is_empty() {
+                    self.terminal_open = false;
+                }
+            }
+            return;
+        }
+        let active = self.selected_host();
+        if ui.shortcut_pressed(Shortcut::command('n')) {
+            self.dispatch(ui, Action::BeginAdd, toasts);
+        } else if ui.shortcut_pressed(Shortcut::command('e'))
+            && let Some(host) = active.clone()
+        {
+            self.dispatch(ui, Action::BeginEdit(host), toasts);
+        } else if ui.shortcut_pressed(Shortcut::command(Key::Delete))
+            && let Some(host) = active.clone()
+        {
+            self.dispatch(ui, Action::Delete(host.id), toasts);
+        } else if ui.shortcut_pressed(Shortcut::command('c'))
+            && let Some(host) = active.clone()
+        {
+            self.dispatch(ui, Action::CopyCommand(host), toasts);
+        } else if ui.shortcut_pressed(Shortcut::command('r')) {
+            self.dispatch(ui, Action::RefreshLatency, toasts);
+        } else if ui.shortcut_pressed(Shortcut::command(',')) {
+            self.dispatch(ui, Action::OpenSettings, toasts);
+        }
+    }
+
+    /// 渲染主窗口与各对话框，并把用户意图交给 `dispatch`。
+    pub(super) fn render(&mut self, ui: &mut Ui<'_>, toasts: &mut Vec<Notice>) {
+        let latencies = self.latency.snapshot();
+        let probing = self.latency.has_pending();
+        let collapsed = self.sidebar_collapsed;
+        let mut shown = if collapsed {
+            COLLAPSED_WIDTH
+        } else {
+            self.sidebar_width
+        };
+        let mut sidebar_action = Action::None;
+        let status_line = if self.terminal_open {
+            self.sessions.active().map(|session| {
+                let host = &session.host;
+                format!(
+                    "{}@{}:{}  {}",
+                    host.user,
+                    host.host,
+                    host.port,
+                    session.status.label()
+                )
+            })
+        } else {
+            None
+        };
+
+        ui.set_text_scale(ui::settings_dialog::to_cpui_scale(self.settings.text_scale));
+        ui.set_zoom(self.settings.ui_zoom);
+
+        ui.column().fill().children(|ui| {
+            ui.resizable(&mut shown)
+                .min(if collapsed {
+                    COLLAPSED_WIDTH
+                } else {
+                    MIN_SIDEBAR_WIDTH
+                })
+                .max(MAX_SIDEBAR_WIDTH)
+                .min_rest(360.0)
+                .first(|ui| {
+                    if collapsed {
+                        ui.column()
+                            .w_fill()
+                            .h_fill()
+                            .items_center()
+                            .px(6)
+                            .py(12)
+                            .children(|ui| {
+                                if ui
+                                    .button("")
+                                    .icon(IconName::Sidebar)
+                                    .icon_only()
+                                    .ghost()
+                                    .tooltip("展开主机面板")
+                                    .clicked()
+                                {
+                                    sidebar_action = Action::ToggleSidebar;
+                                }
+                            })
+                    } else {
+                        let mut state = ui::sidebar::SidebarState {
+                            query: &mut self.query,
+                            selected: &mut self.tree_selected,
+                            expanded: &mut self.tree_expanded,
+                        };
+                        sidebar_action = ui::sidebar::show(
+                            ui,
+                            &self.config.hosts,
+                            &mut state,
+                            &latencies,
+                            self.settings.connect_timeout,
+                            probing,
+                        );
+                    }
+                })
+                .second(|ui| {
+                    if self.terminal_open && !self.sessions.is_empty() {
+                        let action = ui::terminal_view::show(
+                            ui,
+                            &mut self.sessions,
+                            &mut self.terminal_view,
+                            self.settings.terminal_font_size,
+                            self.settings.history_suggest,
+                        );
+                        self.dispatch_terminal(ui, action, toasts);
+                    } else {
+                        self.terminal_open = false;
+                        let selected = self.selected_host();
+                        let action = ui::host_detail::show(
+                            ui,
+                            selected.as_ref(),
+                            &latencies,
+                            self.config.hosts.len(),
+                            self.favorite_count(),
+                            self.group_count(),
+                            self.settings.connect_timeout,
+                        );
+                        self.dispatch(ui, action, toasts);
+                    }
+                });
+
+            if !collapsed {
+                self.sidebar_width = shown;
+            }
+            self.dispatch(ui, sidebar_action, toasts);
+
+            ui.separator();
+            let tmux_available = self
+                .sessions
+                .active()
+                .is_some_and(|session| session.status == SessionStatus::Connected);
+            let action = ui::footer::show(
+                ui,
+                &mut self.settings,
+                status_line.as_deref(),
+                tmux_available,
+            );
+            self.dispatch(ui, action, toasts);
+        });
+
+        let action = ui::editor::show(ui, &mut self.editor);
+        self.dispatch(ui, action, toasts);
+
+        let action = ui::credential_dialog::show(ui, &mut self.credential);
+        self.dispatch(ui, action, toasts);
+        if self.credential.host.is_some() && !ui.is_dialog_open(CREDENTIAL_DIALOG) {
+            self.credential.clear();
+        }
+
+        let target = self
+            .pending_delete
+            .as_deref()
+            .and_then(|id| self.config.hosts.iter().find(|h| h.id == *id));
+        let action = ui::delete_dialog::show(ui, target);
+        self.dispatch(ui, action, toasts);
+        if self.pending_delete.is_some() && !ui.is_dialog_open(DELETE_DIALOG) {
+            self.pending_delete = None;
+        }
+
+        let has_ssh_config = ssh_config::default_path().is_some_and(|p| p.exists());
+        let action = ui::settings_dialog::show(
+            ui,
+            &mut self.settings,
+            &self.config_path.display().to_string(),
+            &mut self.settings_tab,
+            has_ssh_config,
+        );
+        self.dispatch(ui, action, toasts);
+
+        let status = self
+            .sessions
+            .active()
+            .and_then(|session| session.sftp_status.as_ref());
+        match ui::sftp_dialog::show(ui, &mut self.sftp, status) {
+            SftpAction::None => {}
+            SftpAction::Close => {
+                ui.close_dialog(SFTP_DIALOG);
+                self.sftp.clear();
+            }
+            SftpAction::Start {
+                session_id,
+                paths,
+                remote_dir,
+            } => {
+                if let Some(session) = self
+                    .sessions
+                    .sessions
+                    .iter_mut()
+                    .find(|s| s.id == session_id)
+                {
+                    session.sftp_status = None;
+                    session.start_sftp_upload(paths, remote_dir);
+                    toasts.push(Notice::success("已开始 SFTP 上传"));
+                }
+            }
+        }
+        if self.sftp.session_id.is_some() && !ui.is_dialog_open(SFTP_DIALOG) {
+            self.sftp.clear();
+        }
+
+        let (tmux_sessions, tmux_error) = match self.sessions.active() {
+            Some(session) => (
+                session.tmux_sessions.as_deref(),
+                session.tmux_error.as_deref(),
+            ),
+            None => (None, None),
+        };
+        match ui::tmux_dialog::show_sessions(ui, &mut self.tmux, tmux_sessions, tmux_error) {
+            TmuxAction::None => {}
+            TmuxAction::Close => {
+                ui.close_dialog(TMUX_SESSIONS_DIALOG);
+                self.tmux.clear();
+            }
+            TmuxAction::Refresh => {
+                if let Some(session) = self.sessions.active_mut() {
+                    session.query_tmux_sessions();
+                }
+            }
+            TmuxAction::New => {
+                ui.close_dialog(TMUX_SESSIONS_DIALOG);
+                self.tmux.clear();
+                self.dispatch(ui, Action::TmuxNew, toasts);
+            }
+            TmuxAction::Switch(name) => {
+                if let Some(session) = self.sessions.active_mut() {
+                    session.send_command(&tmux::switch_command(&name));
+                    self.terminal_view.clear_selection();
+                    self.terminal_view.focused_session_id = None;
+                    toasts.push(Notice::success(format!("已切换到 tmux 会话「{name}」")));
+                }
+                ui.close_dialog(TMUX_SESSIONS_DIALOG);
+                self.tmux.clear();
+            }
+        }
+        if self.tmux.session_id.is_some() && !ui.is_dialog_open(TMUX_SESSIONS_DIALOG) {
+            self.tmux.clear();
+        }
+        if ui::tmux_dialog::show_keys(ui) {
+            ui.close_dialog(TMUX_KEYS_DIALOG);
+        }
+        if ui::about_dialog::show(ui) {
+            ui.close_dialog(ABOUT_DIALOG);
+        }
+
+        for notice in toasts.drain(..) {
+            match notice.kind {
+                NoticeKind::Success => {
+                    ui.toast(notice.message).key(new_id()).success();
+                }
+                NoticeKind::Danger => {
+                    ui.toast(notice.message).key(new_id()).danger();
+                }
+            }
+        }
+    }
+
+    fn dispatch_terminal(
+        &mut self,
+        ui: &mut Ui<'_>,
+        action: TerminalAction,
+        toasts: &mut Vec<Notice>,
+    ) {
+        match action {
+            TerminalAction::None => {}
+            TerminalAction::Switch(index) => {
+                self.terminal_view.clear_selection();
+                self.terminal_view.focused_session_id = None;
+                self.sessions.active = Some(index);
+            }
+            TerminalAction::Close(id) => {
+                self.terminal_view.clear_selection();
+                self.sessions.close(&id);
+                if self.sessions.is_empty() {
+                    self.terminal_open = false;
+                }
+            }
+            TerminalAction::CopyOutput(text) => {
+                ui.copy_text(&text);
+                toasts.push(Notice::success("已复制终端内容到剪贴板"));
+            }
+            TerminalAction::CopySelection { text, notify } => {
+                ui.copy_text(&text);
+                if notify {
+                    toasts.push(Notice::success("已复制选中的终端文本"));
+                }
+            }
+            TerminalAction::SetFontSize(size) => {
+                self.settings.terminal_font_size = terminal::clamp_font_size(size);
+                self.font_dirty = true;
+                self.last_font_change = std::time::Instant::now();
+            }
+            TerminalAction::RememberPassword { host_id, password } => {
+                let existing_passphrase = self
+                    .config
+                    .hosts
+                    .iter()
+                    .find(|h| h.id == host_id)
+                    .and_then(|h| h.passphrase.clone());
+                if config::store_credentials(
+                    &mut self.config.hosts,
+                    &host_id,
+                    Some(password),
+                    existing_passphrase,
+                ) {
+                    self.persist("已记住登录密码，下次连接将自动登录");
+                }
+            }
+            TerminalAction::OpenSftp => {
+                if let Some(session) = self.sessions.active() {
+                    let label = format!(
+                        "{}@{}:{}",
+                        session.host.user, session.host.host, session.host.port
+                    );
+                    self.sftp.begin(session.id.clone(), label);
+                    ui.open_dialog(SFTP_DIALOG);
+                }
+            }
+        }
+    }
+}

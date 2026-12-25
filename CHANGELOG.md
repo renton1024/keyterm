@@ -1,0 +1,22 @@
+# Changelog
+
+本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+
+## [0.3.1] - 2026-12-25
+
+### Added
+
+- 左下角状态栏「关于」按钮与关于对话框（应用图标、版本号、内置组件与 MIT 许可）
+- 应用图标：钥匙环内嵌 `>_` 终端提示符，提供 `assets/keyterm.png` / `.svg` / `.icns` / `.ico`，接入窗口图标与关于对话框
+- 项目更名为 `keyterm`，补齐 README、LICENSE、贡献指南与 GitHub Actions CI
+
+### 功能总览
+
+- 内置 SSH 客户端（`russh` + `termwiz`），支持多标签会话、known_hosts 校验、密码 / 私钥 / 证书 / ssh-agent 认证
+- 内置终端：ANSI 真彩色、滚动历史、拖选复制、Ctrl/⌘ + 滚轮无极平滑缩放、快捷键透传
+- 命令历史提示（本机 bash / zsh / fish 历史与远端历史）
+- SFTP 上传文件 / 文件夹到指定远端目录（`russh-sftp`）
+- OpenSSH `~/.ssh/config` 导入（`ssh2-config`），支持 Host / Match / Include、转发与 ProxyJump
+- tmux 会话切换、新建与快捷键速查
+- 左侧可伸缩树形主机面板（全部 / 收藏 / 分组 / 最近连接）、连接延迟探测
+- 系统终端模式与明文 JSON 配置管理、主题与字体设置、单实例 IPC

@@ -1,0 +1,450 @@
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::embedded::history::HistorySource;
+use crate::model::{Host, new_id};
+
+/// 明文保存的主机列表配置。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub version: u32,
+    pub hosts: Vec<Host>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            hosts: Vec::new(),
+        }
+    }
+}
+
+/// 默认外观。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppearanceMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// 终端选择：`Auto` 使用系统默认终端，其余为各平台可选项。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TerminalChoice {
+    #[default]
+    Auto,
+    Iterm2,
+    TerminalApp,
+    WindowsTerminal,
+    Powershell,
+    Cmd,
+    GnomeTerminal,
+    Konsole,
+    Xterm,
+}
+
+/// SSH 连接执行方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectionMode {
+    /// 内置 russh 客户端 + 内嵌终端画布（默认）
+    #[default]
+    Embedded,
+    /// 调用系统自带终端与外部 ssh 命令
+    SystemTerminal,
+}
+
+/// 界面正文字体。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UiFont {
+    #[default]
+    System,
+    PingFang,
+    SFPro,
+    HelveticaNeue,
+    Arial,
+}
+
+impl UiFont {
+    pub fn family(self) -> Option<&'static str> {
+        match self {
+            Self::System => None,
+            Self::PingFang => Some("PingFang SC"),
+            Self::SFPro => Some("SF Pro Text"),
+            Self::HelveticaNeue => Some("Helvetica Neue"),
+            Self::Arial => Some("Arial"),
+        }
+    }
+}
+
+/// 终端等宽字体。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonoFont {
+    #[default]
+    System,
+    Menlo,
+    SFMono,
+    Monaco,
+    JetBrainsMono,
+    FiraCode,
+    Consolas,
+    DejaVuSansMono,
+}
+
+impl MonoFont {
+    pub fn family(self) -> Option<&'static str> {
+        match self {
+            Self::System => None,
+            Self::Menlo => Some("Menlo"),
+            Self::SFMono => Some("SF Mono"),
+            Self::Monaco => Some("Monaco"),
+            Self::JetBrainsMono => Some("JetBrains Mono"),
+            Self::FiraCode => Some("Fira Code"),
+            Self::Consolas => Some("Consolas"),
+            Self::DejaVuSansMono => Some("DejaVu Sans Mono"),
+        }
+    }
+}
+
+/// 界面文字缩放。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextScaleMode {
+    #[default]
+    System,
+    Compact,
+    Normal,
+    Large,
+    ExtraLarge,
+}
+
+impl TextScaleMode {
+    pub fn factor(self) -> Option<f32> {
+        match self {
+            Self::System => None,
+            Self::Compact => Some(0.9),
+            Self::Normal => Some(1.0),
+            Self::Large => Some(1.15),
+            Self::ExtraLarge => Some(1.3),
+        }
+    }
+}
+
+/// 应用设置，独立保存在 `settings.json`。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub connect_timeout: u64,
+    pub appearance: AppearanceMode,
+    pub terminal: TerminalChoice,
+    pub auto_probe: bool,
+    pub connection_mode: ConnectionMode,
+    pub terminal_font_size: f32,
+    pub ui_font: UiFont,
+    pub mono_font: MonoFont,
+    pub text_scale: TextScaleMode,
+    pub ui_zoom: f32,
+    /// 自定义主机配置文件路径；`None` 表示使用默认 `hosts.json`。
+    pub config_file: Option<String>,
+    /// 输入命令时自动提示历史命令。
+    pub history_suggest: bool,
+    /// 历史命令来源。
+    pub history_source: HistorySource,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            connect_timeout: 10,
+            appearance: AppearanceMode::System,
+            terminal: TerminalChoice::Auto,
+            auto_probe: true,
+            connection_mode: ConnectionMode::Embedded,
+            terminal_font_size: 12.0,
+            ui_font: UiFont::System,
+            mono_font: MonoFont::System,
+            text_scale: TextScaleMode::System,
+            ui_zoom: 1.0,
+            config_file: None,
+            history_suggest: true,
+            history_source: HistorySource::Both,
+        }
+    }
+}
+
+/// 跨平台配置目录：
+/// - macOS: `~/Library/Application Support/keyterm/`
+/// - Windows: `%APPDATA%\keyterm\`
+/// - Linux: `$XDG_CONFIG_HOME/keyterm/`（默认 `~/.config/keyterm/`）
+pub fn config_dir() -> Result<PathBuf, String> {
+    let base = if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .ok_or_else(|| "未找到 APPDATA 环境变量".to_string())?
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or_else(|| "未找到 HOME 环境变量".to_string())?
+            .join("Library")
+            .join("Application Support")
+    } else {
+        match std::env::var_os("XDG_CONFIG_HOME") {
+            Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+            _ => std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .ok_or_else(|| "未找到 HOME 环境变量".to_string())?
+                .join(".config"),
+        }
+    };
+    Ok(base.join("keyterm"))
+}
+
+pub fn config_path() -> Result<PathBuf, String> {
+    Ok(config_dir()?.join("hosts.json"))
+}
+
+/// 当前生效的主机配置路径：若设置中指定了自定义路径则使用它。
+pub fn hosts_path(settings: &Settings) -> Result<PathBuf, String> {
+    if let Some(custom) = settings.config_file.as_deref().map(str::trim)
+        && !custom.is_empty()
+    {
+        return Ok(PathBuf::from(custom));
+    }
+    config_path()
+}
+
+pub fn settings_path() -> Result<PathBuf, String> {
+    Ok(config_dir()?.join("settings.json"))
+}
+
+pub fn load() -> Result<Config, String> {
+    load_from(&config_path()?)
+}
+
+pub fn load_from(path: &Path) -> Result<Config, String> {
+    if !path.exists() {
+        return Ok(Config::default());
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("读取配置失败 ({}): {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("解析配置失败 ({}): {e}", path.display()))
+}
+
+pub fn save_to(config: &Config, path: &Path) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(config).map_err(|e| format!("序列化配置失败: {e}"))?;
+    write_atomic(path, &text)
+}
+
+/// 原子写入：先写 `.tmp`，保留旧文件为 `.bak`，再替换目标文件。
+fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("创建配置目录失败 ({}): {e}", parent.display()))?;
+    }
+    let mut tmp_name = path.as_os_str().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = PathBuf::from(tmp_name);
+    std::fs::write(&tmp, text).map_err(|e| format!("写入配置失败 ({}): {e}", tmp.display()))?;
+    if path.exists() {
+        let mut bak_name = path.as_os_str().to_os_string();
+        bak_name.push(".bak");
+        let bak = PathBuf::from(bak_name);
+        let _ = std::fs::copy(path, &bak);
+        // Windows 上 rename 无法覆盖已存在文件，先移除旧文件。
+        std::fs::remove_file(path)
+            .map_err(|e| format!("替换配置失败 ({}): {e}", path.display()))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("保存配置失败 ({}): {e}", path.display()))?;
+    Ok(())
+}
+
+pub fn load_settings() -> Settings {
+    let Ok(path) = settings_path() else {
+        return Settings::default();
+    };
+    if !path.exists() {
+        return Settings::default();
+    }
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_settings(settings: &Settings) -> Result<(), String> {
+    let path = settings_path()?;
+    let text =
+        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败: {e}"))?;
+    write_atomic(&path, &text)
+}
+
+/// 导出主机配置到指定路径。
+pub fn export_to(config: &Config, path: &Path) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(config).map_err(|e| format!("序列化配置失败: {e}"))?;
+    std::fs::write(path, text).map_err(|e| format!("导出失败 ({}): {e}", path.display()))
+}
+
+/// 从 JSON 文件读取主机列表，返回 (有效主机, 跳过数量)。
+pub fn import_from(path: &Path) -> Result<(Vec<Host>, usize), String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("读取失败 ({}): {e}", path.display()))?;
+    let config: Config =
+        serde_json::from_str(&text).map_err(|e| format!("不是有效的主机配置文件: {e}"))?;
+    let mut valid = Vec::new();
+    let mut skipped = 0;
+    for mut host in config.hosts {
+        if host.validate().is_err() {
+            skipped += 1;
+            continue;
+        }
+        if host.id.trim().is_empty() {
+            host.id = new_id();
+        }
+        valid.push(host);
+    }
+    Ok((valid, skipped))
+}
+
+/// 为指定主机写入或清除已记住的凭证；返回是否找到该主机。
+pub fn store_credentials(
+    hosts: &mut [Host],
+    host_id: &str,
+    password: Option<String>,
+    passphrase: Option<String>,
+) -> bool {
+    let Some(host) = hosts.iter_mut().find(|h| h.id == host_id) else {
+        return false;
+    };
+    host.password = password.filter(|s| !s.is_empty());
+    host.passphrase = passphrase.filter(|s| !s.is_empty());
+    true
+}
+
+/// 合并导入的主机：按 (地址, 端口, 用户名) 去重，已存在则保留原记录。
+pub fn merge_hosts(existing: &mut Vec<Host>, incoming: Vec<Host>) -> usize {
+    let mut added = 0;
+    let mut ids: std::collections::HashSet<String> =
+        existing.iter().map(|h| h.id.clone()).collect();
+    for mut host in incoming {
+        let duplicate = existing.iter().any(|h| {
+            h.host.trim().eq_ignore_ascii_case(host.host.trim())
+                && h.port == host.port
+                && h.user.trim() == host.user.trim()
+        });
+        if duplicate {
+            continue;
+        }
+        if host.id.trim().is_empty() || ids.contains(&host.id) {
+            host.id = new_id();
+        }
+        ids.insert(host.id.clone());
+        existing.push(host);
+        added += 1;
+    }
+    added
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_defaults() {
+        let s = Settings::default();
+        assert_eq!(s.connect_timeout, 10);
+        assert_eq!(s.appearance, AppearanceMode::System);
+        assert_eq!(s.terminal, TerminalChoice::Auto);
+        assert!(s.auto_probe);
+        assert_eq!(s.terminal_font_size, 12.0);
+        assert_eq!(s.ui_zoom, 1.0);
+        assert!(s.config_file.is_none());
+    }
+
+    #[test]
+    fn hosts_path_respects_custom_config() {
+        let mut s = Settings::default();
+        assert_eq!(hosts_path(&s).unwrap(), config_path().unwrap());
+        s.config_file = Some("/tmp/custom-hosts.json".into());
+        assert_eq!(
+            hosts_path(&s).unwrap(),
+            PathBuf::from("/tmp/custom-hosts.json")
+        );
+    }
+
+    #[test]
+    fn save_and_load_custom_config() {
+        let dir = std::env::temp_dir().join(format!("keyterm-test-{}", new_id()));
+        let path = dir.join("my-hosts.json");
+        let cfg = Config {
+            version: 1,
+            hosts: vec![Host {
+                id: "h1".into(),
+                name: "demo".into(),
+                host: "10.0.0.9".into(),
+                user: "ops".into(),
+                ..Default::default()
+            }],
+        };
+        save_to(&cfg, &path).unwrap();
+        save_to(&cfg, &path).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(loaded.hosts.len(), 1);
+        assert_eq!(loaded.hosts[0].name, "demo");
+        assert!(dir.join("my-hosts.json.bak").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn merge_deduplicates_by_address_port_user() {
+        let mut existing = vec![Host {
+            id: "a".into(),
+            name: "prod".into(),
+            host: "10.0.0.1".into(),
+            user: "root".into(),
+            ..Default::default()
+        }];
+        let incoming = vec![
+            Host {
+                id: "b".into(),
+                name: "duplicate".into(),
+                host: "10.0.0.1".into(),
+                user: "root".into(),
+                ..Default::default()
+            },
+            Host {
+                id: "a".into(),
+                name: "dev".into(),
+                host: "10.0.0.2".into(),
+                user: "deploy".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(merge_hosts(&mut existing, incoming), 1);
+        assert_eq!(existing.len(), 2);
+        assert_ne!(existing[1].id, "a");
+    }
+
+    #[test]
+    fn stores_and_clears_saved_credentials() {
+        let mut hosts = vec![Host {
+            id: "a".into(),
+            name: "prod".into(),
+            host: "10.0.0.1".into(),
+            ..Default::default()
+        }];
+        assert!(store_credentials(
+            &mut hosts,
+            "a",
+            Some("secret".into()),
+            Some("pass".into())
+        ));
+        assert_eq!(hosts[0].password.as_deref(), Some("secret"));
+        assert_eq!(hosts[0].passphrase.as_deref(), Some("pass"));
+        assert!(hosts[0].has_saved_credentials());
+        assert!(store_credentials(&mut hosts, "a", None, None));
+        assert_eq!(hosts[0].password, None);
+        assert_eq!(hosts[0].passphrase, None);
+        assert!(!store_credentials(&mut hosts, "missing", None, None));
+    }
+}

@@ -1,0 +1,118 @@
+mod app;
+mod config;
+mod embedded;
+mod icon;
+mod ipc;
+mod latency;
+mod model;
+mod ssh;
+mod ssh_config;
+mod theme;
+mod ui;
+
+use cpui::{Appearance, FontSpec, Options};
+
+use crate::app::Launcher;
+use crate::config::AppearanceMode;
+use crate::ipc::{IpcCommand, IpcServer};
+use crate::theme::themes;
+
+const USAGE: &str = "\
+Keyterm — 基于 Rust + cpui 的原生 SSH 终端启动器
+
+用法:
+  keyterm              启动（或唤起已有窗口）
+  keyterm <别名|地址>  连接指定主机（复用已有窗口）
+  keyterm --list       列出已保存的主机
+  keyterm --help       显示帮助
+
+快捷方式（窗口内）:
+  ⌘N 新增  ⌘F 搜索  ⌘E 编辑  ⌘C 复制 ssh 命令 / 选中文本
+  ⌘R 刷新延迟  ⌘⌫ 删除  ⌘, 设置  ⌘0 恢复终端字号  ←→/↑↓/回车 浏览树并连接
+  终端内拖选文字即可复制（双击选词、三击选行）；按住 Ctrl + 滚轮无极平滑缩放字号
+  输入命令时自动弹出历史候选框（↑↓ 选择、Tab/→ 接受、Esc 收起）；Ctrl+R 反向搜索历史
+  双击主机弹凭证框并可勾选记住密码/口令（明文保存到配置文件，下次自动登录）；默认内置 SSH 客户端";
+
+fn main() -> Result<(), cpui::Error> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [a] if a == "--help" || a == "-h" => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        [a] if a == "--version" || a == "-V" => {
+            println!("keyterm {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        [a] if a == "--list" => {
+            match config::load() {
+                Ok(cfg) if cfg.hosts.is_empty() => println!("尚未保存任何主机"),
+                Ok(cfg) => {
+                    let mut hosts = cfg.hosts;
+                    hosts.sort_by_key(|a| std::cmp::Reverse(a.favorite));
+                    for host in hosts {
+                        let star = if host.favorite { "★ " } else { "  " };
+                        println!(
+                            "{star}{:<24} {:<32}:{:<5} {:<12} {}",
+                            host.name, host.host, host.port, host.user, host.group
+                        );
+                    }
+                }
+                Err(err) => {
+                    eprintln!("读取配置失败: {err}");
+                    std::process::exit(1);
+                }
+            }
+            Ok(())
+        }
+        [query] => single_instance_or_forward(Some(query)),
+        [] => single_instance_or_forward(None),
+        _ => {
+            eprintln!("参数过多\n{USAGE}");
+            std::process::exit(2);
+        }
+    }
+}
+
+/// 已有实例时转发命令并立即返回；否则以主实例运行界面。
+fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
+    let Some(server) = IpcServer::bind() else {
+        let cmd = match query {
+            Some(q) => IpcCommand::Connect(q.to_string()),
+            None => IpcCommand::Activate,
+        };
+        if ipc::send(&cmd) {
+            println!("已唤起运行中的 Keyterm");
+        } else {
+            eprintln!("已有实例在运行，但无法与之通信；请关闭旧窗口后重试");
+        }
+        return Ok(());
+    };
+
+    ssh::cleanup_stale_scripts();
+    let settings = config::load_settings();
+    let appearance = match settings.appearance {
+        AppearanceMode::System => Appearance::System,
+        AppearanceMode::Light => Appearance::Light,
+        AppearanceMode::Dark => Appearance::Dark,
+    };
+    let (light, dark) = themes();
+    let mut options = Options::new("Keyterm")
+        .icon(icon::app_icon())
+        .size(1040, 640)
+        .min_size(820, 520)
+        .centered()
+        .appearance(appearance)
+        .themes(light, dark)
+        .zoom(settings.ui_zoom);
+    if let Some(family) = settings.ui_font.family() {
+        options = options.font(FontSpec::Name(family.into()));
+    }
+    if let Some(family) = settings.mono_font.family() {
+        options = options.mono_font(FontSpec::Name(family.into()));
+    }
+    cpui::run(
+        options,
+        Launcher::new(Some(server), query.map(str::to_owned)),
+    )
+}
