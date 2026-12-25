@@ -8,10 +8,10 @@ use crate::model::new_id;
 use crate::ssh_config;
 use crate::ui::sftp_dialog::SftpAction;
 use crate::ui::terminal_view::TerminalAction;
-use crate::ui::tmux_dialog::TmuxAction;
+use crate::ui::tmux_dialog::{TmuxAction, TmuxFormAction};
 use crate::ui::{
     self, ABOUT_DIALOG, Action, CREDENTIAL_DIALOG, DELETE_DIALOG, EDITOR_DIALOG, SETTINGS_DIALOG,
-    SFTP_DIALOG, TMUX_KEYS_DIALOG, TMUX_SESSIONS_DIALOG,
+    SFTP_DIALOG, TMUX_CREATE_DIALOG, TMUX_KEYS_DIALOG, TMUX_RENAME_DIALOG, TMUX_SESSIONS_DIALOG,
 };
 
 use super::{Launcher, Notice, NoticeKind};
@@ -29,6 +29,8 @@ impl Launcher {
             || ui.is_dialog_open(SETTINGS_DIALOG)
             || ui.is_dialog_open(SFTP_DIALOG)
             || ui.is_dialog_open(TMUX_SESSIONS_DIALOG)
+            || ui.is_dialog_open(TMUX_CREATE_DIALOG)
+            || ui.is_dialog_open(TMUX_RENAME_DIALOG)
             || ui.is_dialog_open(TMUX_KEYS_DIALOG)
             || ui.is_dialog_open(ABOUT_DIALOG)
         {
@@ -273,10 +275,15 @@ impl Launcher {
                     session.query_tmux_sessions();
                 }
             }
-            TmuxAction::New => {
+            TmuxAction::BeginCreate => {
                 ui.close_dialog(TMUX_SESSIONS_DIALOG);
                 self.tmux.clear();
                 self.dispatch(ui, Action::TmuxNew, toasts);
+            }
+            TmuxAction::BeginRename(name) => {
+                ui.close_dialog(TMUX_SESSIONS_DIALOG);
+                self.tmux.begin_rename(name);
+                ui.open_dialog(TMUX_RENAME_DIALOG);
             }
             TmuxAction::Switch(name) => {
                 if let Some(session) = self.sessions.active_mut() {
@@ -289,8 +296,43 @@ impl Launcher {
                 self.tmux.clear();
             }
         }
-        if self.tmux.session_id.is_some() && !ui.is_dialog_open(TMUX_SESSIONS_DIALOG) {
+        if self.tmux.session_id.is_some()
+            && !ui.is_dialog_open(TMUX_SESSIONS_DIALOG)
+            && !ui.is_dialog_open(TMUX_RENAME_DIALOG)
+        {
             self.tmux.clear();
+        }
+        if let Some(session) = self.sessions.active_mut()
+            && let Some(result) = session.tmux_rename_result.take()
+        {
+            match result {
+                Ok(new) => toasts.push(Notice::success(format!("已重命名为「{new}」"))),
+                Err(err) => toasts.push(Notice::danger(format!("重命名失败：{err}"))),
+            }
+        }
+        match ui::tmux_dialog::show_create(ui, &mut self.tmux) {
+            TmuxFormAction::None => {}
+            TmuxFormAction::Cancel => {
+                ui.close_dialog(TMUX_CREATE_DIALOG);
+            }
+            TmuxFormAction::Submit { old: _, new } => {
+                ui.close_dialog(TMUX_CREATE_DIALOG);
+                self.dispatch(ui, Action::TmuxCreate(new), toasts);
+            }
+        }
+        match ui::tmux_dialog::show_rename(ui, &mut self.tmux) {
+            TmuxFormAction::None => {}
+            TmuxFormAction::Cancel => {
+                ui.close_dialog(TMUX_RENAME_DIALOG);
+                self.tmux.clear();
+            }
+            TmuxFormAction::Submit { old, new } => {
+                ui.close_dialog(TMUX_RENAME_DIALOG);
+                if let (Some(old), Some(session)) = (old, self.sessions.active_mut()) {
+                    session.rename_tmux_session(old, new);
+                }
+                self.dispatch(ui, Action::TmuxSessions, toasts);
+            }
         }
         if ui::tmux_dialog::show_keys(ui) {
             ui.close_dialog(TMUX_KEYS_DIALOG);

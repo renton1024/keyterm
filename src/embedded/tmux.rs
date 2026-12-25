@@ -11,6 +11,13 @@ pub struct TmuxSession {
     pub created: u64,
 }
 
+/// 通过独立 exec 通道执行的 tmux 操作请求。
+#[derive(Debug, Clone)]
+pub enum TmuxRequest {
+    List,
+    Rename { old: String, new: String },
+}
+
 /// 用独立 exec 通道读取会话列表；不依赖交互 shell 的 `$TMUX`。
 ///
 /// tmux 的 `-F` 不会解释字面量 `\t`，所以这里必须输出真实制表符字节；
@@ -66,9 +73,34 @@ pub fn switch_command(name: &str) -> String {
     )
 }
 
-/// 一键新建并进入会话：名称由 tmux 自动分配，避免与已有会话冲突。
-pub fn create_command() -> &'static str {
-    "if command -v tmux >/dev/null 2>&1; then ( __s=$(tmux new-session -d -P -F '#{session_name}') && { if [ -n \"$TMUX\" ]; then tmux switch-client -t \"=$__s\"; else tmux attach-session -t \"=$__s\"; fi; } ); else echo 'tmux 未安装' >&2; fi"
+/// 校验 tmux 会话名：tmux 不允许名称包含 `.`、`:` 或控制字符。
+pub fn validate_session_name(name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("会话名称不能为空".into());
+    }
+    if name.chars().any(|c| c.is_control() || c == '.' || c == ':') {
+        return Err("会话名称不能包含 . 、: 或控制字符".into());
+    }
+    Ok(())
+}
+
+/// 新建并进入指定名称的会话；若同名会话已存在则直接切换/接入。
+pub fn create_command(name: &str) -> String {
+    let q = posix_arg(name.trim());
+    let target = format!("={q}");
+    format!(
+        "if command -v tmux >/dev/null 2>&1; then if tmux has-session -t {target} 2>/dev/null; then if [ -n \"$TMUX\" ]; then tmux switch-client -t {target}; else tmux attach-session -t {target}; fi; else if [ -n \"$TMUX\" ]; then tmux new-session -d -s {q} && tmux switch-client -t {target}; else tmux new-session -s {q}; fi; fi; else echo 'tmux 未安装' >&2; fi"
+    )
+}
+
+/// 重命名已有会话：目标名用 `=` 前缀精确匹配，新名称为普通参数。
+pub fn rename_command(old: &str, new: &str) -> String {
+    format!(
+        "tmux rename-session -t ={} {}",
+        posix_arg(old),
+        posix_arg(new.trim())
+    )
 }
 
 /// 快捷键速查表：分组标题 + (按键, 说明)。
@@ -156,16 +188,33 @@ mod tests {
     }
 
     #[test]
-    fn builds_safe_switch_and_create_commands() {
+    fn builds_safe_switch_create_and_rename_commands() {
         let cmd = switch_command("my'sess");
         assert!(cmd.contains("tmux switch-client -t ='my'\\''sess'"));
         assert!(cmd.contains("tmux attach-session -t ='my'\\''sess'"));
-        assert!(create_command().contains("tmux new-session -d -P -F"));
-        assert!(create_command().contains("command -v tmux"));
+        let create = create_command("my'sess");
+        assert!(create.contains("tmux new-session -s 'my'\\''sess'"));
+        assert!(create.contains("tmux has-session -t ='my'\\''sess'"));
+        assert!(create.contains("command -v tmux"));
+        assert_eq!(
+            rename_command("old", "new'sess"),
+            "tmux rename-session -t =old 'new'\\''sess'"
+        );
         let list = list_command();
         assert!(list.contains("#{session_name}"));
         assert!(list.contains('\t'));
         assert!(!list.contains("\\t"));
+    }
+
+    #[test]
+    fn validates_session_names() {
+        assert!(validate_session_name("dev").is_ok());
+        assert!(validate_session_name(" my-work ").is_ok());
+        assert!(validate_session_name("").is_err());
+        assert!(validate_session_name("   ").is_err());
+        assert!(validate_session_name("a.b").is_err());
+        assert!(validate_session_name("a:b").is_err());
+        assert!(validate_session_name("a\nb").is_err());
     }
 
     #[test]

@@ -18,7 +18,7 @@ use super::history::{self, HistoryStore};
 use super::known_hosts::{self, HostKeyInfo, HostKeyStatus};
 use super::sftp::{SftpEvent, SftpUploadRequest};
 use super::terminal::TerminalScreen;
-use super::tmux::{self, TmuxSession};
+use super::tmux::{self, TmuxRequest, TmuxSession};
 
 pub type EventSender = Sender<SessionEvent>;
 pub type ControlReceiver = tokio_mpsc::UnboundedReceiver<Control>;
@@ -98,6 +98,7 @@ pub enum SessionEvent {
     History(Vec<String>),
     Sftp(SftpEvent),
     TmuxList(Result<Vec<TmuxSession>, String>),
+    TmuxRename(Result<String, String>),
 }
 
 pub enum Control {
@@ -116,9 +117,10 @@ pub struct EmbeddedSession {
     pub control: tokio_mpsc::UnboundedSender<Control>,
     pub sftp_tx: tokio_mpsc::UnboundedSender<SftpUploadRequest>,
     pub sftp_status: Option<SftpEvent>,
-    pub tmux_tx: tokio_mpsc::UnboundedSender<()>,
+    pub tmux_tx: tokio_mpsc::UnboundedSender<TmuxRequest>,
     pub tmux_sessions: Option<Vec<TmuxSession>>,
     pub tmux_error: Option<String>,
+    pub tmux_rename_result: Option<Result<String, String>>,
     pub prompt: Option<ActivePrompt>,
     pub banner: Option<String>,
     pub revision: u64,
@@ -173,7 +175,12 @@ impl EmbeddedSession {
     pub fn query_tmux_sessions(&mut self) {
         self.tmux_sessions = None;
         self.tmux_error = None;
-        let _ = self.tmux_tx.send(());
+        let _ = self.tmux_tx.send(TmuxRequest::List);
+    }
+
+    /// 通过独立 exec 通道重命名远端 tmux 会话，完成后自动刷新列表。
+    pub fn rename_tmux_session(&self, old: String, new: String) {
+        let _ = self.tmux_tx.send(TmuxRequest::Rename { old, new });
     }
 
     pub fn reset_suggestions(&mut self) {
@@ -288,6 +295,10 @@ impl EmbeddedSession {
                         self.tmux_error = Some(err);
                     }
                 },
+                SessionEvent::TmuxRename(result) => {
+                    self.tmux_rename_result = Some(result);
+                    self.query_tmux_sessions();
+                }
             }
         }
         changed
@@ -411,6 +422,7 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
         tmux_tx,
         tmux_sessions: None,
         tmux_error: None,
+        tmux_rename_result: None,
         prompt: None,
         banner: None,
         revision: 1,
@@ -445,7 +457,7 @@ async fn run(
     events: EventSender,
     mut control: ControlReceiver,
     mut sftp_requests: tokio_mpsc::UnboundedReceiver<SftpUploadRequest>,
-    mut tmux_requests: tokio_mpsc::UnboundedReceiver<()>,
+    mut tmux_requests: tokio_mpsc::UnboundedReceiver<TmuxRequest>,
 ) {
     let SessionOptions {
         connect_timeout,
@@ -538,9 +550,20 @@ async fn run(
                         None => break,
                     }
                 }
-                _ = tmux_requests.recv() => {
-                    let result = fetch_tmux_sessions(&mut session).await;
-                    let _ = history_events.send(SessionEvent::TmuxList(result));
+                request = tmux_requests.recv() => {
+                    match request {
+                        Some(TmuxRequest::List) => {
+                            let result = fetch_tmux_sessions(&mut session).await;
+                            let _ = history_events.send(SessionEvent::TmuxList(result));
+                        }
+                        Some(TmuxRequest::Rename { old, new }) => {
+                            let result = rename_tmux_session(&mut session, &old, &new).await;
+                            let _ = history_events.send(SessionEvent::TmuxRename(result));
+                            let list = fetch_tmux_sessions(&mut session).await;
+                            let _ = history_events.send(SessionEvent::TmuxList(list));
+                        }
+                        None => {}
+                    }
                 }
             }
         }
@@ -661,6 +684,51 @@ async fn fetch_tmux_sessions(
         }
     }
     Ok(tmux::parse_sessions(&String::from_utf8_lossy(&buf)))
+}
+
+/// 通过独立 exec 通道执行 `tmux rename-session`，带 4 秒超时与 stderr 错误提取。
+async fn rename_tmux_session(
+    session: &mut Handle<ClientHandler>,
+    old: &str,
+    new: &str,
+) -> Result<String, String> {
+    tmux::validate_session_name(new)?;
+    let mut channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| format!("打开 tmux 改名通道失败：{e}"))?;
+    channel
+        .exec(true, tmux::rename_command(old, new))
+        .await
+        .map_err(|e| format!("执行 tmux rename-session 失败：{e}"))?;
+    let mut stderr = String::new();
+    let mut status = 0u32;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let Ok(Some(msg)) = tokio::time::timeout_at(deadline, channel.wait()).await else {
+            break;
+        };
+        match msg {
+            ChannelMsg::Data { .. } => {}
+            ChannelMsg::ExtendedData { data, .. } => {
+                if stderr.len() < 8192 {
+                    stderr.push_str(&String::from_utf8_lossy(&data));
+                }
+            }
+            ChannelMsg::ExitStatus { exit_status } => status = exit_status,
+            ChannelMsg::Eof | ChannelMsg::Close => break,
+            _ => {}
+        }
+    }
+    if status != 0 {
+        let msg = stderr.trim();
+        return Err(if msg.is_empty() {
+            format!("tmux 改名失败（退出码 {status}）")
+        } else {
+            msg.to_string()
+        });
+    }
+    Ok(new.trim().to_string())
 }
 
 fn finish(events: &EventSender, reason: String) {

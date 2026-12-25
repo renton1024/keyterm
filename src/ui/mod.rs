@@ -31,6 +31,8 @@ pub const SFTP_DIALOG: &str = "sftp-upload";
 pub const SFTP_FILES_DIALOG: &str = "sftp-files";
 pub const SFTP_FOLDER_DIALOG: &str = "sftp-folder";
 pub const TMUX_SESSIONS_DIALOG: &str = "tmux-sessions";
+pub const TMUX_CREATE_DIALOG: &str = "tmux-create";
+pub const TMUX_RENAME_DIALOG: &str = "tmux-rename";
 pub const TMUX_KEYS_DIALOG: &str = "tmux-keys";
 
 /// 左侧树形主机面板的节点标识。
@@ -82,5 +84,6 @@ pub enum Action {
     ExportJson(PathBuf),
     TmuxSessions,
     TmuxNew,
+    TmuxCreate(String),
     TmuxKeys,
 }

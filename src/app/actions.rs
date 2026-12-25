@@ -8,8 +8,8 @@ use crate::embedded::session::SessionStatus;
 use crate::embedded::tmux;
 use crate::ssh_config;
 use crate::ui::{
-    ABOUT_DIALOG, Action, CREDENTIAL_DIALOG, EDITOR_DIALOG, SETTINGS_DIALOG, TMUX_KEYS_DIALOG,
-    TMUX_SESSIONS_DIALOG, TreeKey, editor::EditorState,
+    ABOUT_DIALOG, Action, CREDENTIAL_DIALOG, EDITOR_DIALOG, SETTINGS_DIALOG, TMUX_CREATE_DIALOG,
+    TMUX_KEYS_DIALOG, TMUX_SESSIONS_DIALOG, TreeKey, editor::EditorState,
 };
 
 use super::{Launcher, Notice, NoticeKind};
@@ -251,17 +251,26 @@ impl Launcher {
                 }
             }
             Action::TmuxNew => {
-                if let Some(session) = self.sessions.active() {
-                    if session.status != SessionStatus::Connected {
-                        toasts.push(Notice::danger("当前会话尚未连接"));
-                    } else {
-                        session.send_command(tmux::create_command());
-                        self.terminal_view.clear_selection();
-                        self.terminal_view.focused_session_id = None;
-                        toasts.push(Notice::success("已发送新建 tmux 会话命令"));
-                    }
+                if let Some(session) = self.sessions.active()
+                    && session.status == SessionStatus::Connected
+                {
+                    let label = format!(
+                        "{}@{}:{}",
+                        session.host.user, session.host.host, session.host.port
+                    );
+                    self.tmux.begin(session.id.clone(), label);
+                    self.tmux.begin_create();
+                    ui.open_dialog(TMUX_CREATE_DIALOG);
                 } else {
                     toasts.push(Notice::danger("请先在内嵌终端连接主机"));
+                }
+            }
+            Action::TmuxCreate(name) => {
+                if let Some(session) = self.sessions.active() {
+                    session.send_command(&tmux::create_command(&name));
+                    self.terminal_view.clear_selection();
+                    self.terminal_view.focused_session_id = None;
+                    toasts.push(Notice::success(format!("正在新建 tmux 会话「{name}」")));
                 }
             }
             Action::TmuxKeys => ui.open_dialog(TMUX_KEYS_DIALOG),

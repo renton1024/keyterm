@@ -8,7 +8,6 @@ readme = "README.md"
 keywords = ["ssh", "terminal", "sftp", "tmux"]
 categories = ["command-line-utilities"]
 repository = "https://github.com/renton1024/keyterm"
-homepage = "https://github.com/renton1024/keyterm"
 
 [dependencies]
 cpui = "0.4.3"

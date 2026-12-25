@@ -17,6 +17,6 @@
 - 命令历史提示（本机 bash / zsh / fish 历史与远端历史）
 - SFTP 上传文件 / 文件夹到指定远端目录（`russh-sftp`）
 - OpenSSH `~/.ssh/config` 导入（`ssh2-config`），支持 Host / Match / Include、转发与 ProxyJump
-- tmux 会话切换、新建与快捷键速查
+- tmux 会话切换、按名称新建、列表内重命名与快捷键速查
 - 左侧可伸缩树形主机面板（全部 / 收藏 / 分组 / 最近连接）、连接延迟探测
 - 系统终端模式与明文 JSON 配置管理、主题与字体设置、单实例 IPC
