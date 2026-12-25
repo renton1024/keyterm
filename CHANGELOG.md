@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- **sftp**: redesign as right-side file manager with drag-and-drop and transfer speed
+
 ## [0.3.3] - 2026-12-25
 
 ### Fixed
