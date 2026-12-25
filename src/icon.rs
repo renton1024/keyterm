@@ -1,4 +1,4 @@
-//! 应用图标：钥匙环中嵌入终端提示符 `>_`，由 `assets/keyterm.png` 编译期内嵌。
+//! 应用图标：字母 `K` 与终端光标组成的品牌字标，由 `assets/keyterm.png` 编译期内嵌。
 
 use std::sync::OnceLock;
 
