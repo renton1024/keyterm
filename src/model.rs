@@ -71,6 +71,7 @@ pub enum IdentityStatus {
     Default,
     Ok,
     Missing,
+    #[cfg_attr(not(unix), allow(dead_code))]
     Insecure,
     Invalid,
 }

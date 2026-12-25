@@ -6,7 +6,9 @@ use cpui::{CursorIcon, Font, IconName, Key, Rect, Sizing, Ui};
 
 #[path = "terminal_view_prompt.rs"]
 mod terminal_view_prompt;
-use terminal_view_prompt::{PromptResult, macos_control_held, render_prompt};
+#[cfg(target_os = "macos")]
+use terminal_view_prompt::macos_control_held;
+use terminal_view_prompt::{PromptResult, render_prompt};
 
 use crate::embedded::SessionManager;
 use crate::embedded::session::SessionStatus;

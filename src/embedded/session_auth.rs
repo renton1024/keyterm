@@ -1,11 +1,13 @@
 //! 内置 SSH 客户端认证流程：密码、私钥/证书、ssh-agent 与 keyboard-interactive。
 
 #[cfg(unix)]
+use russh::Signer;
+use russh::client::Handle;
+#[cfg(unix)]
 use russh::keys::agent::AgentIdentity;
 #[cfg(unix)]
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{PrivateKeyWithHashAlg, load_secret_key};
-use russh::{Signer, client::Handle};
 use tokio::sync::oneshot;
 
 use crate::model::Host;

@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use crate::config::{Settings, TerminalChoice};
-use crate::model::{Host, quote_posix};
+use crate::model::Host;
+#[cfg(unix)]
+use crate::model::quote_posix;
 
 /// 固定会话脚本路径：每次连接覆盖同一个文件，不再累积随机命名的临时脚本。
 fn session_script(ext: &str) -> PathBuf {

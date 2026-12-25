@@ -178,8 +178,12 @@ fn e2e_password_auth_shell_and_exec() {
     let home: PathBuf = std::env::temp_dir().join(format!("keyterm-e2e-{}", new_id()));
     std::fs::create_dir_all(&home).expect("temp home");
     let original_home = std::env::var_os("HOME");
-    // 仅本测试临时改写 HOME，避免触碰用户真实 ~/.ssh/known_hosts。
-    unsafe { std::env::set_var("HOME", &home) };
+    let original_userprofile = std::env::var_os("USERPROFILE");
+    // 仅本测试临时改写 HOME / USERPROFILE，避免触碰用户真实 known_hosts。
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+    }
 
     let (port, stop_server) = start_test_server();
     let host = Host {
@@ -236,8 +240,12 @@ fn e2e_password_auth_shell_and_exec() {
     drop(runtime);
     let _ = stop_server.send(());
     match original_home {
-        Some(home) => unsafe { std::env::set_var("HOME", home) },
+        Some(value) => unsafe { std::env::set_var("HOME", value) },
         None => unsafe { std::env::remove_var("HOME") },
+    }
+    match original_userprofile {
+        Some(value) => unsafe { std::env::set_var("USERPROFILE", value) },
+        None => unsafe { std::env::remove_var("USERPROFILE") },
     }
     let _ = std::fs::remove_dir_all(home);
 }
