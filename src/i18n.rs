@@ -36,7 +36,7 @@ impl Language {
     /// 选项在设置界面中显示的标签。
     pub fn label(self) -> &'static str {
         match self {
-            Language::System => "跟随系统",
+            Language::System => t("跟随系统"),
             Language::ZhCn => "简体中文",
             Language::ZhTw => "繁體中文",
             Language::En => "English",

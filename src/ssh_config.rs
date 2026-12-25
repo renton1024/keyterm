@@ -115,9 +115,9 @@ fn into_host(alias: &str, params: &HostParams) -> Option<Host> {
         .as_ref()
         .and_then(|files| files.first())
         .map(|p| expand_home(&p.display().to_string()));
-    let mut note = String::from("从 OpenSSH config 导入");
+    let mut note = tr!("从 OpenSSH config 导入").to_string();
     if let Some(cert) = certificate {
-        note.push_str(&format!(" · 证书 {cert}"));
+        note.push_str(&tf!(" · 证书 {}", cert));
     }
     if let Some(timeout) = params.connect_timeout {
         let secs = timeout.as_secs();

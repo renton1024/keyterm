@@ -20,27 +20,29 @@ use crate::config::AppearanceMode;
 use crate::ipc::{IpcCommand, IpcServer};
 use crate::theme::themes;
 
-const USAGE: &str = "\
-Keyterm — 基于 Rust + cpui 的原生 SSH 终端启动器
-
-用法:
-  keyterm              启动（或唤起已有窗口）
-  keyterm <别名|地址>  连接指定主机（复用已有窗口）
-  keyterm --list       列出已保存的主机
-  keyterm --help       显示帮助
-
-快捷方式（窗口内）:
-  ⌘N 新增  ⌘F 搜索  ⌘E 编辑  ⌘C 复制 ssh 命令 / 选中文本
-  ⌘R 刷新延迟  ⌘⌫ 删除  ⌘, 设置  ⌘0 恢复终端字号  ←→/↑↓/回车 浏览树并连接
-  终端内拖选文字即可复制（双击选词、三击选行）；按住 Ctrl + 滚轮无极平滑缩放字号
-  输入命令时自动弹出历史候选框（↑↓ 选择、Tab/→ 接受、Esc 收起）；Ctrl+R 反向搜索历史
-  双击主机弹凭证框并可勾选记住密码/口令（明文保存到配置文件，下次自动登录）；默认内置 SSH 客户端";
+fn usage() -> &'static str {
+    tr!("Keyterm — 基于 Rust + cpui 的原生 SSH 终端启动器\n\
+\n\
+用法:\n  \
+keyterm              启动（或唤起已有窗口）\n  \
+keyterm <别名|地址>  连接指定主机（复用已有窗口）\n  \
+keyterm --list       列出已保存的主机\n  \
+keyterm --help       显示帮助\n\
+\n\
+快捷方式（窗口内）:\n  \
+⌘N 新增  ⌘F 搜索  ⌘E 编辑  ⌘C 复制 ssh 命令 / 选中文本\n  \
+⌘R 刷新延迟  ⌘⌫ 删除  ⌘, 设置  ⌘0 恢复终端字号  ←→/↑↓/回车 浏览树并连接\n  \
+终端内拖选文字即可复制（双击选词、三击选行）；按住 Ctrl + 滚轮无极平滑缩放字号\n  \
+输入命令时自动弹出历史候选框（↑↓ 选择、Tab/→ 接受、Esc 收起）；Ctrl+R 反向搜索历史\n  \
+双击主机弹凭证框并可勾选记住密码/口令（明文保存到配置文件，下次自动登录）；默认内置 SSH 客户端")
+}
 
 fn main() -> Result<(), cpui::Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [a] if a == "--help" || a == "-h" => {
-            println!("{USAGE}");
+            i18n::init(config::load_settings().language);
+            println!("{}", usage());
             Ok(())
         }
         [a] if a == "--version" || a == "-V" => {
@@ -48,6 +50,7 @@ fn main() -> Result<(), cpui::Error> {
             Ok(())
         }
         [a] if a == "--list" => {
+            i18n::init(config::load_settings().language);
             match config::load() {
                 Ok(cfg) if cfg.hosts.is_empty() => println!("{}", tr!("尚未保存任何主机")),
                 Ok(cfg) => {
@@ -71,7 +74,8 @@ fn main() -> Result<(), cpui::Error> {
         [query] => single_instance_or_forward(Some(query)),
         [] => single_instance_or_forward(None),
         _ => {
-            eprintln!("{}", tr!("参数过多\n{USAGE}"));
+            i18n::init(config::load_settings().language);
+            eprintln!("{}", tf!("参数过多\n{}", usage()));
             std::process::exit(2);
         }
     }

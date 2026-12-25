@@ -221,10 +221,10 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
         });
     });
 
-    ui.text(
+    ui.text(tr!(
         "终端内按住 Ctrl + 滚轮可无极平滑缩放字号（macOS 也支持 ⌘ + 滚轮 / 触控板捏合）；\n\
-         字体族更改在重启应用后生效，字号、缩放与主题即时生效。",
-    )
+         字体族更改在重启应用后生效，字号、缩放与主题即时生效。"
+    ))
     .text_sm()
     .muted();
 }
@@ -317,10 +317,10 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             *action = Action::SaveSettings(settings.clone());
         }
     });
-    ui.text(
+    ui.text(tr!(
         "读取 ~/.bash_history、~/.zsh_history、fish_history，并通过独立 SSH 通道静默读取远端历史；\n\
-         输入时显示轻量候选框，↑↓ 选择、Tab 或 → 接受、Esc 暂时收起；Ctrl+R 仍可反向搜索。",
-    )
+         输入时显示轻量候选框，↑↓ 选择、Tab 或 → 接受、Esc 暂时收起；Ctrl+R 仍可反向搜索。"
+    ))
     .text_sm()
     .muted();
 

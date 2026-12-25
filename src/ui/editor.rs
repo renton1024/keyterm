@@ -277,10 +277,10 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                 if !state.error.is_empty() {
                     ui.text(&state.error).text_sm().text_color(danger);
                 }
-                ui.text(
+                ui.text(tr!(
                     "勾选或填写的密码与私钥口令会明文保存在当前主机配置文件中；\
-                     留空则每次连接时由弹窗输入，系统终端模式始终由 ssh 交互提示。",
-                )
+                     留空则每次连接时由弹窗输入，系统终端模式始终由 ssh 交互提示。"
+                ))
                 .text_sm()
                 .muted();
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
