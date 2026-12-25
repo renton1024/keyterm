@@ -29,11 +29,10 @@ pub(crate) fn private_dir(path: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     #[cfg(unix)]
     fn restricts_file_and_dir_mode() {
+        use super::*;
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("keyterm-perm-{}", crate::model::new_id()));
         std::fs::create_dir_all(&dir).unwrap();

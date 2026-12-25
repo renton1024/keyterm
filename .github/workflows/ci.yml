@@ -37,14 +37,16 @@ jobs:
   security:
     name: Supply chain
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check licenses bans sources
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: rustsec/actions/cargo-audit-install@main
+      - name: Audit dependencies
+        run: cargo audit
 
   coverage:
     name: Coverage
