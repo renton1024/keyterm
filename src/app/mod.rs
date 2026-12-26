@@ -76,7 +76,12 @@ pub struct Launcher {
     /// 滚轮缩放产生的新字号待防抖落盘，避免每帧写 settings.json。
     pub(super) font_dirty: bool,
     pub(super) last_font_change: Instant,
+    /// GPUI 宿主注入的唤醒器；cpui 原生窗口为 None。
+    pub(super) waker: Option<cpui::Waker>,
 }
+
+pub static RESTART_FOR_BACKEND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 impl Launcher {
     pub fn new(ipc: Option<IpcServer>, initial_connect: Option<String>) -> Self {
@@ -121,7 +126,12 @@ impl Launcher {
             tmux: TmuxState::default(),
             font_dirty: false,
             last_font_change: Instant::now(),
+            waker: None,
         }
+    }
+
+    pub fn set_waker(&mut self, waker: cpui::Waker) {
+        self.waker = Some(waker);
     }
 
     pub(super) fn selected_host(&self) -> Option<Host> {
@@ -298,7 +308,11 @@ impl App for Launcher {
         let Some(ipc) = &self.ipc else {
             return;
         };
-        ipc.set_waker(app.waker());
+        if let Some(waker) = &self.waker {
+            ipc.set_waker(waker.clone());
+        } else {
+            ipc.set_waker(app.waker());
+        }
         let mut commands = Vec::new();
         while let Some(cmd) = ipc.try_recv() {
             commands.push(cmd);

@@ -47,6 +47,16 @@ pub enum TerminalChoice {
     Xterm,
 }
 
+/// 窗口与绘制后端。`Gpui` 为默认的 GPU 加速后端，`Cpui` 保留原有 CPU 绘制路径。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RenderBackend {
+    /// GPUI 窗口 + GPU 合成（默认），cpui 前端绘制通过离屏帧接入。
+    #[default]
+    Gpui,
+    /// cpui 原生窗口与 CPU 绘制。
+    Cpui,
+}
+
 /// SSH 连接执行方式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConnectionMode {
@@ -157,6 +167,9 @@ pub struct Settings {
     /// 内嵌 SSH 意外断线时自动重连。
     #[serde(default = "default_true")]
     pub auto_reconnect: bool,
+    /// 窗口与绘制后端；缺省使用 GPUI。
+    #[serde(default)]
+    pub render_backend: RenderBackend,
 }
 
 fn default_true() -> bool {
@@ -181,6 +194,7 @@ impl Default for Settings {
             history_source: HistorySource::Both,
             language: crate::i18n::Language::System,
             auto_reconnect: true,
+            render_backend: RenderBackend::Gpui,
         }
     }
 }

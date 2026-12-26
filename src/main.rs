@@ -3,6 +3,7 @@ mod i18n;
 mod app;
 mod config;
 mod embedded;
+mod gpui_host;
 mod icon;
 mod ipc;
 mod latency;
@@ -13,10 +14,13 @@ mod ssh_config;
 mod theme;
 mod ui;
 
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use cpui::{Appearance, FontSpec, Options};
 
-use crate::app::Launcher;
-use crate::config::AppearanceMode;
+use crate::app::{Launcher, RESTART_FOR_BACKEND};
+use crate::config::{AppearanceMode, RenderBackend};
 use crate::ipc::{IpcCommand, IpcServer};
 use crate::theme::themes;
 
@@ -83,7 +87,18 @@ fn main() -> Result<(), cpui::Error> {
 
 /// 已有实例时转发命令并立即返回；否则以主实例运行界面。
 fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
-    let Some(server) = IpcServer::bind() else {
+    let restarting = std::env::var_os("KEYTERM_RESTART").is_some();
+    let mut bound = None;
+    for _ in 0..if restarting { 20 } else { 1 } {
+        if let Some(server) = IpcServer::bind() {
+            bound = Some(server);
+            break;
+        }
+        if restarting {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    let Some(server) = bound else {
         let cmd = match query {
             Some(q) => IpcCommand::Connect(q.to_string()),
             None => IpcCommand::Activate,
@@ -123,8 +138,17 @@ fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
     if let Some(family) = settings.mono_font.family() {
         options = options.mono_font(FontSpec::Name(family.into()));
     }
-    cpui::run(
-        options,
-        Launcher::new(Some(server), query.map(str::to_owned)),
-    )
+    let launcher = Launcher::new(Some(server), query.map(str::to_owned));
+    let result = match settings.render_backend {
+        RenderBackend::Gpui => gpui_host::run(options, launcher),
+        RenderBackend::Cpui => cpui::run(options, launcher),
+    };
+    if RESTART_FOR_BACKEND.swap(false, Ordering::AcqRel)
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.env("KEYTERM_RESTART", "1");
+        let _ = cmd.spawn();
+    }
+    result
 }

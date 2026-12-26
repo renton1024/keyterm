@@ -12,8 +12,8 @@
 
 <p align="center">
   <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/version-0.6.1-blue" alt="版本 0.5.0" />
-  <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
+  <img src="https://img.shields.io/badge/version-0.6.1-blue" alt="版本 0.6.1" />
+  <img src="https://img.shields.io/badge/rust-1.92%2B-orange" alt="Rust 1.92+" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
 </p>
@@ -31,6 +31,7 @@
 | **是终端，不是文本框** | ANSI 真彩色、2000 行滚动历史、xterm 鼠标上报（`vim` / `tmux` 鼠标模式）、OSC 52 剪贴板写回、OSC 8 超链接点击、拖选复制、`Ctrl` / `⌘` + 滚轮无极平滑缩放、多标签会话、命令历史幽灵提示、tmux 会话切换，以及会话保活与意外断线自动重连。 |
 | **完整 SFTP 侧边文件管理器** | 在终端旁浏览远端目录并查看 POSIX 权限，支持文件与文件夹的上传 / 下载（含目录递归、断点续传、随时取消）、删除、重命名、新建目录，实时显示传输速度与预计剩余时间；随终端当前目录自动同步。 |
 | **细节完全可按喜好定制** | 跟随系统 / 浅色 / 深色外观，UI 与等宽字体可配，五种界面语言（简体中文 / 繁體中文 / English / 日本語 / 한국어），多份命名 JSON 配置，单实例启动还支持命令行直连主机。 |
+| **GPUI 默认，CPUI 随时回退** | 默认由 [GPUI](https://gpui.rs) 提供窗口与 GPU 合成（macOS 用 Metal，其他平台用 WGPU），完整保留 cpui 即时模式前端绘制并通过离屏帧桥接呈现；在「设置 → 外观与字体 → 绘制后端」中可切换 GPUI / CPUI，立即重启窗口生效。 |
 
 ## 界面预览
 
@@ -89,13 +90,15 @@
 | Windows（x86_64） | `.zip`，内含 `keyterm.exe` |
 | Linux（x86_64） | `.tar.gz`，内含 `keyterm` |
 
-或使用 Rust 1.85+（edition 2024）从源码构建：
+或使用 Rust 1.92+（edition 2024）从源码构建：
 
 ```bash
 git clone https://github.com/renton1024/keyterm.git
 cd keyterm
 cargo build --release
 ```
+
+macOS 上 GPUI 会在构建期编译 Metal shader；若 `xcrun metal --version` 提示缺少 Metal Toolchain，执行一次 `xcodebuild -downloadComponent MetalToolchain` 即可。
 
 构建产物位于 `target/release/keyterm`（Windows 为 `target/release/keyterm.exe`）。
 
@@ -204,7 +207,8 @@ keyterm --version        # 显示版本
 
 | 组件 | 用途 |
 |---|---|
-| [cpui](https://github.com/DEEIX-AI/cpui) | CPU 渲染即时模式原生 UI |
+| [gpui](https://gpui.rs) | 默认 GPU 窗口、合成与事件循环 |
+| [cpui](https://github.com/DEEIX-AI/cpui) | 即时模式 UI 绘制，桥接到 GPUI 或原生窗口运行 |
 | [russh](https://github.com/Eugeny/russh) | 纯 Rust SSH 客户端（`ring` 加密后端） |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI 转义解析与终端屏幕状态 |
 | [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP 子系统与远端文件管理 |

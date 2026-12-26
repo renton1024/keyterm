@@ -12,8 +12,8 @@
 
 <p align="center">
   <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/version-0.6.1-blue" alt="version 0.5.0" />
-  <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
+  <img src="https://img.shields.io/badge/version-0.6.1-blue" alt="version 0.6.1" />
+  <img src="https://img.shields.io/badge/rust-1.92%2B-orange" alt="Rust 1.92+" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
 </p>
@@ -31,6 +31,7 @@ Keep every SSH host in one place, double-click to connect, and get a real termin
 | **A terminal, not a text box** | ANSI true color, 2000-line scrollback, xterm mouse reporting for `vim` / `tmux`, OSC 52 clipboard write-back, clickable OSC 8 hyperlinks, drag-to-select copy, smooth `Ctrl` / `⌘` + scroll zoom, multi-tab sessions, ghost-text command history suggestions, tmux session switching, keepalive and automatic reconnect after unexpected drops. |
 | **Full SFTP side panel** | Browse remote directories alongside your shell with POSIX permissions, upload / download files and folders (with recursive traversal, resume and cancel), delete, rename, create directories, and monitor live transfer speed and ETA. Stays in sync with the terminal's working directory. |
 | **Made to feel like yours** | System / light / dark appearance, configurable UI and monospace fonts, five UI languages (简体中文 / 繁體中文 / English / 日本語 / 한국어), multiple named JSON configs, and a single-instance launcher that accepts a host on the command line. |
+| **GPUI by default, CPUI always available** | The default window and GPU compositor is [GPUI](https://gpui.rs) (Metal on macOS, WGPU elsewhere), while the complete cpui immediate-mode interface is preserved bit-for-bit through an offscreen frame bridge. Switch between `GPUI` and `CPUI` in Settings → Appearance & Fonts → Rendering backend; the change restarts the window immediately. |
 
 ## Screenshots
 
@@ -89,13 +90,15 @@ Download a prebuilt package from [GitHub Releases](https://github.com/renton1024
 | Windows (x86_64) | `.zip` with `keyterm.exe` |
 | Linux (x86_64) | `.tar.gz` with `keyterm` |
 
-Or build from source with Rust 1.85+ (edition 2024):
+Or build from source with Rust 1.92+ (edition 2024):
 
 ```bash
 git clone https://github.com/renton1024/keyterm.git
 cd keyterm
 cargo build --release
 ```
+
+On macOS, GPUI compiles its Metal shaders at build time; if `xcrun metal --version` reports a missing Metal Toolchain, install it once with `xcodebuild -downloadComponent MetalToolchain`.
 
 The binary is written to `target/release/keyterm` (`target/release/keyterm.exe` on Windows).
 
@@ -204,7 +207,8 @@ Hosts and settings are plain-text JSON stored in the platform config directory:
 
 | Component | Purpose |
 |---|---|
-| [cpui](https://github.com/DEEIX-AI/cpui) | CPU-rendered immediate-mode native UI |
+| [gpui](https://gpui.rs) | Default GPU window, compositor and event loop |
+| [cpui](https://github.com/DEEIX-AI/cpui) | Immediate-mode UI drawing, bridged into GPUI or used natively |
 | [russh](https://github.com/Eugeny/russh) | Pure Rust SSH client (`ring` crypto backend) |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI escape parsing and terminal screen state |
 | [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP subsystem and remote file management |

@@ -3,7 +3,8 @@
 use cpui::{Appearance, FileDialog, IconName, TextScale, Ui};
 
 use crate::config::{
-    AppearanceMode, ConnectionMode, MonoFont, Settings, TerminalChoice, TextScaleMode, UiFont,
+    AppearanceMode, ConnectionMode, MonoFont, RenderBackend, Settings, TerminalChoice,
+    TextScaleMode, UiFont,
 };
 use crate::embedded::history::HistorySource;
 use crate::i18n::{self, Language};
@@ -135,6 +136,23 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             let locale = i18n::set(settings.language);
             ui.set_locale(locale);
             *action = Action::SaveSettings(settings.clone());
+        }
+    });
+
+    ui.text(tr!("绘制后端")).text_sm().font_medium().muted();
+    let backend_options = [
+        (RenderBackend::Gpui, tr!("GPUI（GPU 加速，默认）")),
+        (RenderBackend::Cpui, tr!("CPUI（CPU 绘制）")),
+    ];
+    labeled(ui, tr!("窗口与绘制库"), |ui| {
+        if ui
+            .select(&mut settings.render_backend, &backend_options)
+            .w(190)
+            .changed()
+        {
+            *action = Action::SaveSettings(settings.clone());
+            crate::app::RESTART_FOR_BACKEND.store(true, std::sync::atomic::Ordering::Release);
+            ui.quit();
         }
     });
 
