@@ -1,10 +1,11 @@
 //! GPUI 前端右侧 SFTP 文件管理器面板（原生 gpui-component 控件）。
+use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
 use std::path::PathBuf;
 
 use gpui::{Context, MouseButton, Window, div, px};
-use gpui_component::{
+use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
     progress::Progress,
@@ -58,8 +59,8 @@ impl RootView {
             .flex()
             .flex_col()
             .border_l_1()
-            .border_color(border_color())
-            .bg(gpui::rgb(0x0f_14_20))
+            .border_color(border_color(cx))
+            .bg(cx.theme().colors.background)
             .child(
                 div()
                     .flex()
@@ -72,7 +73,7 @@ impl RootView {
                         div()
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(accent())
+                            .text_color(accent(cx))
                             .child(format!("SFTP · {}", self.model.sftp.label)),
                     )
                     .child(
@@ -242,9 +243,9 @@ impl RootView {
                 .px_3()
                 .py_1()
                 .text_xs()
-                .text_color(muted())
+                .text_color(muted(cx))
                 .border_b_1()
-                .border_color(border_color())
+                .border_color(border_color(cx))
                 .child(div().flex_1().child(crate::tr!("名称")))
                 .child(div().w(px(64.0)).child(crate::tr!("大小")))
                 .child(div().w(px(78.0)).child(crate::tr!("权限")))
@@ -323,9 +324,9 @@ impl RootView {
                         });
                     })
                     .child(div().flex_1().truncate().child(name))
-                    .child(div().w(px(64.0)).text_color(muted()).child(size))
-                    .child(div().w(px(78.0)).text_color(muted()).child(perm))
-                    .child(div().w(px(92.0)).text_color(muted()).child(modified)),
+                    .child(div().w(px(64.0)).text_color(muted(cx)).child(size))
+                    .child(div().w(px(78.0)).text_color(muted(cx)).child(perm))
+                    .child(div().w(px(92.0)).text_color(muted(cx)).child(modified)),
             );
         }
         col = col.child(list);
@@ -352,7 +353,7 @@ impl RootView {
                     .px_3()
                     .py_2()
                     .border_t_1()
-                    .border_color(border_color())
+                    .border_color(border_color(cx))
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -364,7 +365,7 @@ impl RootView {
                         format_size(transfer.done_bytes),
                         format_size(transfer.total_bytes),
                     )))
-                    .child(Progress::new().value(pct)),
+                    .child(Progress::new("sftp-transfer-progress").value(pct)),
             );
         }
         if let Some(err) = &self.model.sftp.error {
@@ -373,7 +374,7 @@ impl RootView {
                     .px_3()
                     .py_1()
                     .text_xs()
-                    .text_color(super::danger())
+                    .text_color(super::danger(cx))
                     .child(err.clone()),
             );
         }

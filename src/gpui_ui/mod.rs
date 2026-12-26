@@ -1,4 +1,4 @@
-//! 完全独立的 GPUI 渲染前端：原生 GPUI 窗口 + gpui-component 控件，
+//! 完全独立的 GPUI 渲染前端：原生 GPUI 窗口 + gpui-kit 成熟组件，
 //! 不承载、不转换、不绘制任何 cpui 界面。
 
 use gpui::prelude::*;
@@ -6,6 +6,7 @@ mod dialogs;
 mod footer;
 mod hosts;
 mod model;
+mod select;
 mod sftp;
 mod sidebar;
 mod terminal;
@@ -15,11 +16,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    AnyWindowHandle, App, AppContext, Application, Bounds, Context, Entity, FocusHandle, Focusable,
-    KeyDownEvent, Modifiers, Render, SharedString, Timer, WeakEntity, Window, WindowOptions, div,
-    px, size,
+    AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Focusable,
+    KeyDownEvent, Modifiers, Render, SharedString, WeakEntity, Window, WindowOptions, div, px,
+    size,
 };
-use gpui_component::{Root, Theme};
+use gpui_kit::component::{ActiveTheme as _, Root, Theme};
 
 use crate::config::{self, AppearanceMode};
 use crate::ipc::IpcServer;
@@ -46,62 +47,63 @@ pub(crate) fn update_root<R>(
 
 /// 启动独立的 GPUI 前端。
 pub fn run(ipc: Option<IpcServer>, initial_connect: Option<String>) {
-    let app = Application::new();
-    app.run(move |cx| {
-        gpui_component::init(cx);
-        let settings = config::load_settings();
-        apply_appearance(&settings.appearance, cx);
-        let wake_flag = Arc::new(AtomicBool::new(false));
-        let weak_wake = Arc::clone(&wake_flag);
-        if let Some(ipc) = &ipc {
-            ipc.set_waker(Arc::new(move || {
-                weak_wake.store(true, std::sync::atomic::Ordering::Release)
-            }));
-        }
-        let model = Model::new(ipc, initial_connect, wake_flag);
-        let options = WindowOptions {
-            window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1040.0), px(640.0)),
-                cx,
-            ))),
-            titlebar: Some(gpui::TitlebarOptions {
-                title: Some(SharedString::new("Keyterm")),
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            let settings = config::load_settings();
+            apply_appearance(&settings.appearance, cx);
+            let wake_flag = Arc::new(AtomicBool::new(false));
+            let weak_wake = Arc::clone(&wake_flag);
+            if let Some(ipc) = &ipc {
+                ipc.set_waker(Arc::new(move || {
+                    weak_wake.store(true, std::sync::atomic::Ordering::Release)
+                }));
+            }
+            let model = Model::new(ipc, initial_connect, wake_flag);
+            let options = WindowOptions {
+                window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1040.0), px(640.0)),
+                    cx,
+                ))),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some(SharedString::new("Keyterm")),
+                    ..Default::default()
+                }),
+                is_resizable: true,
+                is_minimizable: true,
+                focus: true,
+                show: true,
                 ..Default::default()
-            }),
-            is_resizable: true,
-            is_minimizable: true,
-            focus: true,
-            show: true,
-            ..Default::default()
-        };
-        let handle = cx
-            .open_window(options, |window, cx| {
+            };
+            cx.open_window(options, |window, cx| {
+                if let Ok(mut slot) = MAIN_WINDOW.lock() {
+                    *slot = Some(window.window_handle());
+                }
                 let view = cx.new(|cx| RootView::new(model, window, cx));
-                let weak = view.downgrade();
-                start_ticker(weak.clone(), cx);
+                start_ticker(view.downgrade(), cx);
                 cx.new(|cx| Root::new(view, window, cx))
             })
-            .expect("open GPUI window");
-        if let Ok(mut slot) = MAIN_WINDOW.lock() {
-            *slot = Some(*handle);
-        }
-        cx.activate(true);
-    });
+            .detach();
+            cx.activate(true);
+        });
 }
 
 pub(crate) fn apply_appearance(mode: &AppearanceMode, cx: &mut App) {
     match mode {
         AppearanceMode::System => Theme::sync_system_appearance(None, cx),
-        AppearanceMode::Light => Theme::change(gpui_component::ThemeMode::Light, None, cx),
-        AppearanceMode::Dark => Theme::change(gpui_component::ThemeMode::Dark, None, cx),
+        AppearanceMode::Light => Theme::change(gpui_kit::component::ThemeMode::Light, None, cx),
+        AppearanceMode::Dark => Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx),
     }
 }
 
 fn start_ticker(weak: WeakEntity<RootView>, cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
-            Timer::after(Duration::from_millis(50)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
             let _ = weak.update(cx, |view, cx| {
                 view.tick(cx);
             });
@@ -114,49 +116,54 @@ pub struct RootView {
     pub model: Model,
     pub weak: WeakEntity<RootView>,
     pub focus_handle: FocusHandle,
-    pub search_input: Entity<gpui_component::input::InputState>,
-    pub sftp_path_input: Entity<gpui_component::input::InputState>,
-    pub sftp_inline_input: Entity<gpui_component::input::InputState>,
+    pub search_input: Entity<gpui_kit::component::input::InputState>,
+    pub sftp_path_input: Entity<gpui_kit::component::input::InputState>,
+    pub sftp_inline_input: Entity<gpui_kit::component::input::InputState>,
     pub editor_inputs: EditorInputs,
     pub credential_inputs: CredentialInputs,
-    pub tmux_input: Entity<gpui_component::input::InputState>,
+    pub tmux_input: Entity<gpui_kit::component::input::InputState>,
+    pub choice_selects: [select::ChoiceState; 5],
 }
 
 pub struct EditorInputs {
-    pub name: Entity<gpui_component::input::InputState>,
-    pub host: Entity<gpui_component::input::InputState>,
-    pub port: Entity<gpui_component::input::InputState>,
-    pub user: Entity<gpui_component::input::InputState>,
-    pub identity: Entity<gpui_component::input::InputState>,
-    pub group: Entity<gpui_component::input::InputState>,
-    pub jump: Entity<gpui_component::input::InputState>,
-    pub extra_args: Entity<gpui_component::input::InputState>,
-    pub note: Entity<gpui_component::input::InputState>,
-    pub password: Entity<gpui_component::input::InputState>,
-    pub passphrase: Entity<gpui_component::input::InputState>,
+    pub name: Entity<gpui_kit::component::input::InputState>,
+    pub host: Entity<gpui_kit::component::input::InputState>,
+    pub port: Entity<gpui_kit::component::input::InputState>,
+    pub user: Entity<gpui_kit::component::input::InputState>,
+    pub identity: Entity<gpui_kit::component::input::InputState>,
+    pub group: Entity<gpui_kit::component::input::InputState>,
+    pub jump: Entity<gpui_kit::component::input::InputState>,
+    pub extra_args: Entity<gpui_kit::component::input::InputState>,
+    pub note: Entity<gpui_kit::component::input::InputState>,
+    pub password: Entity<gpui_kit::component::input::InputState>,
+    pub passphrase: Entity<gpui_kit::component::input::InputState>,
 }
 
 pub struct CredentialInputs {
-    pub password: Entity<gpui_component::input::InputState>,
-    pub passphrase: Entity<gpui_component::input::InputState>,
+    pub password: Entity<gpui_kit::component::input::InputState>,
+    pub passphrase: Entity<gpui_kit::component::input::InputState>,
 }
 
 impl RootView {
     fn new(model: Model, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx.new(|cx| {
-            gpui_component::input::InputState::new(window, cx)
+            gpui_kit::component::input::InputState::new(window, cx)
                 .placeholder(crate::tr!("搜索主机…（⌘F）"))
         });
         let sftp_path_input = cx.new(|cx| {
-            gpui_component::input::InputState::new(window, cx)
+            gpui_kit::component::input::InputState::new(window, cx)
                 .placeholder(crate::tr!("远端目标目录"))
         });
-        let sftp_inline_input = cx.new(|cx| gpui_component::input::InputState::new(window, cx));
+        let sftp_inline_input =
+            cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx));
         let tmux_input = cx.new(|cx| {
-            gpui_component::input::InputState::new(window, cx).placeholder(crate::tr!("会话名称"))
+            gpui_kit::component::input::InputState::new(window, cx)
+                .placeholder(crate::tr!("会话名称"))
         });
         let mk = |window: &mut Window, cx: &mut Context<Self>, placeholder: &'static str| {
-            cx.new(|cx| gpui_component::input::InputState::new(window, cx).placeholder(placeholder))
+            cx.new(|cx| {
+                gpui_kit::component::input::InputState::new(window, cx).placeholder(placeholder)
+            })
         };
         let editor_inputs = EditorInputs {
             name: mk(window, cx, crate::tr!("别名")),
@@ -169,28 +176,39 @@ impl RootView {
             extra_args: mk(window, cx, crate::tr!("额外 SSH 参数（可选）")),
             note: mk(window, cx, crate::tr!("备注")),
             password: cx.new(|cx| {
-                gpui_component::input::InputState::new(window, cx)
+                gpui_kit::component::input::InputState::new(window, cx)
                     .placeholder(crate::tr!("登录密码"))
                     .masked(true)
             }),
             passphrase: cx.new(|cx| {
-                gpui_component::input::InputState::new(window, cx)
+                gpui_kit::component::input::InputState::new(window, cx)
                     .placeholder(crate::tr!("私钥口令"))
                     .masked(true)
             }),
         };
         let credential_inputs = CredentialInputs {
             password: cx.new(|cx| {
-                gpui_component::input::InputState::new(window, cx)
+                gpui_kit::component::input::InputState::new(window, cx)
                     .placeholder(crate::tr!("登录密码"))
                     .masked(true)
             }),
             passphrase: cx.new(|cx| {
-                gpui_component::input::InputState::new(window, cx)
+                gpui_kit::component::input::InputState::new(window, cx)
                     .placeholder(crate::tr!("私钥口令"))
                     .masked(true)
             }),
         };
+        let choice_selects = select::ChoiceKind::ALL
+            .map(|kind| select::new_state(kind, kind.current_value(&model.settings), window, cx));
+        for (kind, state) in select::ChoiceKind::ALL.iter().zip(choice_selects.iter()) {
+            let kind = *kind;
+            cx.subscribe(state, move |view, _state, event, cx| {
+                if let select::ChoiceConfirm::Confirm(Some(value)) = event {
+                    view.apply_choice(kind, value, cx);
+                }
+            })
+            .detach();
+        }
         let weak = cx.weak_entity();
         Self {
             model,
@@ -202,6 +220,7 @@ impl RootView {
             editor_inputs,
             credential_inputs,
             tmux_input,
+            choice_selects,
         }
     }
 
@@ -216,7 +235,7 @@ impl RootView {
     /// 同步编辑器输入控件到当前 EditorFields。
     pub fn sync_editor_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let f = &self.model.editor;
-        let values: Vec<(Entity<gpui_component::input::InputState>, String)> = vec![
+        let values: Vec<(Entity<gpui_kit::component::input::InputState>, String)> = vec![
             (self.editor_inputs.name.clone(), f.name.clone()),
             (self.editor_inputs.host.clone(), f.host.clone()),
             (self.editor_inputs.port.clone(), f.port.clone()),
@@ -368,8 +387,8 @@ impl Render for RootView {
             .id("keyterm-root")
             .size_full()
             .flex()
-            .bg(gpui::rgb(0x0b_0f_17))
-            .text_color(gpui::rgb(0xd7_dc_e5))
+            .bg(cx.theme().colors.background)
+            .text_color(cx.theme().colors.foreground)
             .font_family("SF Pro Text")
             .track_focus(&self.focus_handle)
             .on_key_down(move |event, _window, cx| {
@@ -408,22 +427,22 @@ fn cmd(m: &Modifiers) -> bool {
     }
 }
 
-fn border_color() -> gpui::Hsla {
-    gpui::hsla(0.58, 0.22, 0.28, 1.0)
+fn border_color(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.border
 }
 
-fn accent() -> gpui::Hsla {
-    gpui::hsla(0.66, 0.85, 0.62, 1.0)
+fn accent(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.accent
 }
 
-fn muted() -> gpui::Hsla {
-    gpui::hsla(0.58, 0.14, 0.62, 1.0)
+fn muted(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.muted_foreground
 }
 
-fn danger() -> gpui::Hsla {
-    gpui::hsla(0.0, 0.72, 0.62, 1.0)
+fn danger(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.danger
 }
 
-fn success() -> gpui::Hsla {
-    gpui::hsla(0.38, 0.65, 0.55, 1.0)
+fn success(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.success
 }

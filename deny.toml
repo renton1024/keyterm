@@ -23,6 +23,7 @@ allow = [
     "WTFPL",
     "CC0-1.0",
     "NCSA",
+    "BSL-1.0",
 ]
 
 [bans]

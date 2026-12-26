@@ -256,6 +256,14 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
+    pub fn index(self) -> usize {
+        match self {
+            Self::Appearance => 0,
+            Self::Connection => 1,
+            Self::Terminal => 2,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Appearance => crate::tr!("外观与字体"),

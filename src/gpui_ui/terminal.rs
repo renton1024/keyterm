@@ -4,9 +4,9 @@
 use gpui::prelude::*;
 use gpui::{
     Context, Div, HighlightStyle, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollWheelEvent, StyledText, Window, div, px,
+    MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, StyledText, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use termwiz::cell::Intensity;
 use termwiz::color::ColorAttribute;
 
@@ -111,7 +111,7 @@ impl RootView {
             .px_3()
             .py_2()
             .border_b_1()
-            .border_color(border_color())
+            .border_color(border_color(cx))
             .bg(gpui::rgb(0x0f_14_20))
             .child(
                 div()
@@ -149,7 +149,7 @@ impl RootView {
                             } else {
                                 gpui::rgb(0x14_1b_28).into()
                             })
-                            .text_color(if active { accent() } else { muted() })
+                            .text_color(if active { accent(cx) } else { muted(cx) })
                             .cursor_pointer()
                             .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                                 let id = tab_id.clone();
@@ -204,9 +204,9 @@ impl RootView {
                     .px_3()
                     .py_1()
                     .text_xs()
-                    .text_color(muted())
+                    .text_color(muted(cx))
                     .border_t_1()
-                    .border_color(border_color())
+                    .border_color(border_color(cx))
                     .child(
                         self.model
                             .sessions
@@ -381,7 +381,7 @@ impl RootView {
                     });
                 }
             })
-            .on_scroll_wheel(move |event: &ScrollWheelEvent, _window, cx| {
+            .on_scroll(move |event: &ScrollEvent, _window, cx| {
                 let delta = event.delta;
                 let modifiers = event.modifiers;
                 let _ = super::update_root(&weak_scroll, cx, move |view, window, cx| {

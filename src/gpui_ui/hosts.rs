@@ -1,8 +1,9 @@
 //! GPUI 前端主机列表与主机详情视图。
+use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
 use gpui::{Context, MouseButton, Window, div};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::model::Host;
 
@@ -23,7 +24,7 @@ impl RootView {
             .h_full()
             .flex()
             .flex_col()
-            .bg(gpui::rgb(0x0b_0f_17))
+            .bg(cx.theme().colors.background)
             .child(
                 div()
                     .flex()
@@ -46,7 +47,7 @@ impl RootView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(muted())
+                            .text_color(muted(cx))
                             .child(crate::tf!("{} 台主机", visible.len())),
                     ),
             );
@@ -82,16 +83,16 @@ impl RootView {
                 Some(crate::latency::Latency::Ok(ms)) => {
                     let ms = ms / 1_000_000;
                     let color = if ms < 80 {
-                        success()
+                        success(cx)
                     } else if ms < 250 {
                         gpui::hsla(0.13, 0.85, 0.62, 1.0)
                     } else {
-                        super::danger()
+                        super::danger(cx)
                     };
                     (format!("{ms} ms"), color)
                 }
-                Some(crate::latency::Latency::Unreachable) => ("—".into(), super::danger()),
-                _ => ("…".into(), muted()),
+                Some(crate::latency::Latency::Unreachable) => ("—".into(), super::danger(cx)),
+                _ => ("…".into(), muted(cx)),
             };
 
             let row = div()
@@ -105,9 +106,9 @@ impl RootView {
                 .rounded_lg()
                 .border_1()
                 .border_color(if is_selected {
-                    accent()
+                    accent(cx)
                 } else {
-                    border_color()
+                    border_color(cx)
                 })
                 .bg(if is_selected {
                     gpui::hsla(0.66, 0.5, 0.32, 0.2)
@@ -149,11 +150,11 @@ impl RootView {
                                         .px_1()
                                         .rounded_sm()
                                         .bg(gpui::hsla(0.66, 0.4, 0.3, 0.25))
-                                        .text_color(accent())
+                                        .text_color(accent(cx))
                                         .child(group),
                                 ),
                         )
-                        .child(div().text_xs().text_color(muted()).child(address)),
+                        .child(div().text_xs().text_color(muted(cx)).child(address)),
                 )
                 .child(
                     div()
@@ -188,7 +189,7 @@ impl RootView {
                     .items_center()
                     .justify_center()
                     .py_16()
-                    .text_color(muted())
+                    .text_color(muted(cx))
                     .child(crate::tr!("没有匹配的主机，双击左侧新增或搜索")),
             );
         }
@@ -199,7 +200,7 @@ impl RootView {
         &mut self,
         host: Host,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let weak_connect = self.weak.clone();
         let connect_host = host.clone();
@@ -221,7 +222,7 @@ impl RootView {
             .p_4()
             .rounded_lg()
             .border_1()
-            .border_color(border_color())
+            .border_color(border_color(cx))
             .bg(gpui::rgb(0x11_17_24))
             .flex()
             .justify_between()
@@ -237,11 +238,11 @@ impl RootView {
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .child(host.name.clone()),
                     )
-                    .child(div().text_xs().text_color(muted()).child(format!(
+                    .child(div().text_xs().text_color(muted(cx)).child(format!(
                         "{}@{}:{}  ·  {}",
                         host.user, host.host, host.port, identity
                     )))
-                    .child(div().text_xs().text_color(muted()).child(
+                    .child(div().text_xs().text_color(muted(cx)).child(
                         if host.note.trim().is_empty() {
                             String::new()
                         } else {

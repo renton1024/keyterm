@@ -1,8 +1,9 @@
 //! GPUI 前端左侧树形主机面板。
+use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
 use gpui::{Context, MouseButton, MouseDownEvent, Window, div, px};
-use gpui_component::{
+use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
 };
@@ -28,8 +29,8 @@ impl RootView {
             .flex()
             .flex_col()
             .border_r_1()
-            .border_color(border_color())
-            .bg(gpui::rgb(0x0f_14_20))
+            .border_color(border_color(cx))
+            .bg(cx.theme().colors.sidebar)
             .child(
                 div()
                     .flex()
@@ -42,7 +43,7 @@ impl RootView {
                         gpui::div()
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(accent())
+                            .text_color(accent(cx))
                             .child("Keyterm"),
                     )
                     .child(
@@ -211,7 +212,7 @@ impl RootView {
         label: String,
         depth: usize,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let weak = self.weak.clone();
         let selected = self.model.tree_selected.as_ref() == Some(&key);
@@ -235,9 +236,9 @@ impl RootView {
             None => String::new(),
         };
         let dot_color = match latency {
-            Some(ms) if ms < 80 => Some(super::success()),
+            Some(ms) if ms < 80 => Some(super::success(cx)),
             Some(ms) if ms < 250 => Some(gpui::hsla(0.13, 0.85, 0.62, 1.0)),
-            Some(_) => Some(super::danger()),
+            Some(_) => Some(super::danger(cx)),
             None => None,
         };
 
@@ -306,12 +307,12 @@ impl RootView {
                     .child(
                         gpui::div()
                             .text_xs()
-                            .text_color(muted())
+                            .text_color(muted(cx))
                             .child(latency_label),
                     ),
             );
         } else if selected {
-            row = row.child(gpui::div().text_xs().text_color(accent()).child("●"));
+            row = row.child(gpui::div().text_xs().text_color(accent(cx)).child("●"));
         }
 
         if selected {

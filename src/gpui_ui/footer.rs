@@ -1,15 +1,16 @@
 //! GPUI 前端底部状态栏。
+use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
 use gpui::{Context, Window, div, px};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::config::{AppearanceMode, RenderBackend};
 
 use super::{Dialog, RootView, border_color, muted, success};
 
 impl RootView {
-    pub fn footer(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak_theme = self.weak.clone();
         let weak_settings = self.weak.clone();
         let weak_about = self.weak.clone();
@@ -47,8 +48,8 @@ impl RootView {
             .justify_between()
             .px_3()
             .border_t_1()
-            .border_color(border_color())
-            .bg(gpui::rgb(0x0f_14_20))
+            .border_color(border_color(cx))
+            .bg(cx.theme().colors.tab_bar)
             .text_xs()
             .child(
                 div()
@@ -59,6 +60,7 @@ impl RootView {
                         Button::new("footer-settings")
                             .ghost()
                             .compact()
+                            .tooltip(crate::tr!("设置与数据"))
                             .label(format!("⚙ {}", crate::tr!("设置与数据")))
                             .on_click(move |_, _window, cx| {
                                 let _ =
@@ -72,6 +74,7 @@ impl RootView {
                         Button::new("footer-theme")
                             .ghost()
                             .compact()
+                            .tooltip(crate::tr!("切换主题外观"))
                             .label(appearance_label)
                             .on_click(move |_, _window, cx| {
                                 let _ = super::update_root(&weak_theme, cx, |view, _window, cx| {
@@ -91,6 +94,7 @@ impl RootView {
                         Button::new("footer-font")
                             .ghost()
                             .compact()
+                            .tooltip(crate::tr!("恢复默认终端字号"))
                             .label(font_label)
                             .on_click(move |_, _window, cx| {
                                 let _ = super::update_root(&weak_font, cx, |view, _window, cx| {
@@ -103,7 +107,7 @@ impl RootView {
                                 });
                             }),
                     )
-                    .child(div().px_2().text_color(muted()).child(
+                    .child(div().px_2().text_color(muted(cx)).child(
                         if self.model.settings.render_backend == RenderBackend::Gpui {
                             "GPUI"
                         } else {
@@ -118,15 +122,20 @@ impl RootView {
                     .gap_3()
                     .child(if let Some(n) = notice {
                         div()
-                            .text_color(if n.error { super::danger() } else { success() })
+                            .text_color(if n.error {
+                                super::danger(cx)
+                            } else {
+                                success(cx)
+                            })
                             .child(n.message)
                     } else {
-                        div().text_color(muted()).child(session_status.clone())
+                        div().text_color(muted(cx)).child(session_status.clone())
                     })
                     .child(
                         Button::new("footer-tmux")
                             .ghost()
                             .compact()
+                            .tooltip(crate::tr!("tmux 会话管理"))
                             .label("tmux")
                             .on_click(move |_, _window, cx| {
                                 let _ = super::update_root(&weak_tmux, cx, |view, _window, cx| {
@@ -146,6 +155,7 @@ impl RootView {
                         Button::new("footer-sftp")
                             .ghost()
                             .compact()
+                            .tooltip(crate::tr!("打开 / 关闭 SFTP 文件管理器"))
                             .label("SFTP")
                             .on_click(move |_, _window, cx| {
                                 let _ = super::update_root(&weak_sftp, cx, |view, _window, cx| {
@@ -162,6 +172,7 @@ impl RootView {
                         Button::new("footer-about")
                             .ghost()
                             .compact()
+                            .tooltip(crate::tr!("关于 Keyterm"))
                             .label(crate::tr!("关于 Keyterm"))
                             .on_click(move |_, _window, cx| {
                                 let _ = super::update_root(&weak_about, cx, |view, _window, cx| {

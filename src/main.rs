@@ -1,3 +1,7 @@
+// GPUI Kit 统一提供 GPUI、gpui-base、gpui-component 与图标资源；
+// 通过别名让既有 gpui:: 代码保持源码兼容。
+extern crate gpui_kit as gpui;
+
 #[macro_use]
 mod i18n;
 mod app;
