@@ -98,7 +98,7 @@ cd keyterm
 cargo build --release
 ```
 
-On macOS, GPUI compiles its Metal shaders at build time; if `xcrun metal --version` reports a missing Metal Toolchain, install it once with `xcodebuild -downloadComponent MetalToolchain`.
+On macOS, GPUI compiles its Metal shaders at build time; if `xcrun metal --version` reports a missing Metal Toolchain, install it once with `xcodebuild -downloadComponent MetalToolchain`. On Debian / Ubuntu, install the X11 and Wayland development libraries first: `sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libfontconfig1-dev`.
 
 The binary is written to `target/release/keyterm` (`target/release/keyterm.exe` on Windows).
 

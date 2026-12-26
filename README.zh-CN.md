@@ -98,7 +98,7 @@ cd keyterm
 cargo build --release
 ```
 
-macOS 上 GPUI 会在构建期编译 Metal shader；若 `xcrun metal --version` 提示缺少 Metal Toolchain，执行一次 `xcodebuild -downloadComponent MetalToolchain` 即可。
+macOS 上 GPUI 会在构建期编译 Metal shader；若 `xcrun metal --version` 提示缺少 Metal Toolchain，执行一次 `xcodebuild -downloadComponent MetalToolchain` 即可。Debian / Ubuntu 构建前需安装 X11 与 Wayland 开发库：`sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libfontconfig1-dev`。
 
 构建产物位于 `target/release/keyterm`（Windows 为 `target/release/keyterm.exe`）。
 
