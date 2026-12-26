@@ -26,7 +26,7 @@
 
 | | |
 |---|---|
-| **纯 Rust 内置 SSH，零外部依赖** | 基于 `russh` + `termwiz` 与 `ring` 加密后端：`known_hosts` 校验、密码 / 私钥 / OpenSSH 证书 / ssh-agent / keyboard-interactive 认证全部在进程内完成。习惯系统 `ssh` 的话，随时可切回系统终端模式。 |
+| **纯 Rust 内置 SSH，零外部依赖** | 基于 `russh` + `termwiz` 与 `ring` 加密后端：`known_hosts` 校验、密码 / 私钥 / OpenSSH 证书 / ssh-agent / keyboard-interactive 认证、多跳跳板机（`-J`）、本地 / 远程 / 动态 SOCKS5 端口转发（`-L` / `-R` / `-D`）与常用 `-o` 选项全部在进程内完成。习惯系统 `ssh` 的话，随时可切回系统终端模式。 |
 | **真正好用的主机树** | 左侧可拖拽调整宽度，支持分组、收藏、最近连接、即时搜索、实时 TCP 延迟标记，以及一键导入 `~/.ssh/config`；鼠标与键盘都能选主机、直接连接。 |
 | **是终端，不是文本框** | ANSI 真彩色、2000 行滚动历史、拖选复制、`Ctrl` / `⌘` + 滚轮无极平滑缩放、多标签会话、命令历史幽灵提示（本机 shell 历史 + 远端历史），以及 tmux 会话切换与新建。 |
 | **SFTP 侧边文件面板** *(0.4.0 新增)* | 在终端旁直接浏览远端目录，支持面包屑与路径跳转、拖放上传文件与文件夹，并显示实时传输速度与预计剩余时间；随终端当前目录自动同步。 |
@@ -77,7 +77,7 @@
 **当前能力边界（使用前需了解）：**
 
 - SFTP 面板目前支持远端目录浏览与**上传**（文件和文件夹），下载、重命名、删除尚未实现。
-- 主机配置中的跳板机（`-J`）、端口转发与额外 ssh 参数仅在**系统终端模式**生效；内置 SSH 客户端暂不支持建立跳板隧道或解析额外参数。
+- 两种连接模式均支持多跳跳板机（`-J`）、本地（`-L`）、远程（`-R`）与动态 SOCKS5（`-D`）端口转发，以及常用 `-o` 选项（`ServerAliveInterval`、`ServerAliveCountMax`、`ConnectTimeout`、`IdentityFile`、`ProxyJump`、`LocalForward`、`RemoteForward`、`DynamicForward`、`User`、`HostName`、`Port`）。内置模式对 `ProxyCommand`、X11 / Agent 转发、自定义 `UserKnownHostsFile`、`StrictHostKeyChecking=no` 等 OpenSSH 专有选项会明确报错，对 `-C` / `-v` 等无实质影响的选项给出提示，绝不静默忽略；需要完整 `ssh` 兼容性时请切换到系统终端模式。
 
 ## 安装
 
@@ -157,8 +157,9 @@ keyterm --version        # 显示版本
 - 认证方式：密码、私钥（含加密私钥）、OpenSSH 证书、ssh-agent 与 keyboard-interactive（如二次验证）。
 - 多标签会话：ANSI 真彩色、2000 行滚动历史、拖选复制、OSC 7 工作目录跟踪、无极字号缩放，`Ctrl+R` 与 `Ctrl+A..Z` 快捷键透传。
 - 命令历史幽灵提示：读取本机 `bash` / `zsh` / `fish` 历史，并通过独立 SSH 通道静默获取远端历史。
+- 多跳 `ProxyJump` 通过每一跳的 `direct-tcpip` 隧道串接；`-L` / `-R` / `-D` 转发器随会话存活，并在终端输出实际监听地址。
 - 一键切换 / 按名称新建 tmux 会话、列表内重命名及快捷键速查。
-- 系统终端回退模式：macOS Terminal.app / iTerm2、Windows Terminal / PowerShell / cmd、Linux `gnome-terminal` / Konsole / xterm；跳板机（`-J`）、端口转发与额外 ssh 参数在此模式下生效。
+- 系统终端回退模式：macOS Terminal.app / iTerm2、Windows Terminal / PowerShell / cmd、Linux `gnome-terminal` / Konsole / xterm；需要完整 `ssh` 选项兼容性（如 `ProxyCommand`、X11 / Agent 转发、压缩）时使用。
 
 </details>
 

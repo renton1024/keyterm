@@ -10,9 +10,7 @@ use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{PrivateKeyWithHashAlg, load_secret_key};
 use tokio::sync::oneshot;
 
-use crate::model::Host;
-
-use super::{
+use super::session::{
     ActivePrompt, AuthPrompt, ClientHandler, Credentials, EventSender, SessionEvent, expand_home,
 };
 
@@ -27,11 +25,12 @@ pub(super) async fn ask(events: &EventSender, prompt: AuthPrompt) -> Option<Vec<
 
 pub(super) async fn authenticate(
     session: &mut Handle<ClientHandler>,
-    host: &Host,
+    user: &str,
+    target_label: &str,
+    identity: &str,
     events: &EventSender,
     credentials: Credentials,
 ) -> Result<(), String> {
-    let user = host.user.clone();
     let rsa_hash = session
         .best_supported_rsa_hash()
         .await
@@ -43,7 +42,7 @@ pub(super) async fn authenticate(
         && !password.is_empty()
     {
         if session
-            .authenticate_password(&user, password)
+            .authenticate_password(user, password)
             .await
             .map_err(|e| e.to_string())?
             .success()
@@ -51,13 +50,13 @@ pub(super) async fn authenticate(
             return Ok(());
         }
         // 不少服务器（如 PAM / 2FA 前的密码认证）只开放 keyboard-interactive。
-        if try_keyboard_interactive_with_password(session, &user, password).await {
+        if try_keyboard_interactive_with_password(session, user, password).await {
             return Ok(());
         }
     }
 
     // 1. 配置了私钥文件：优先使用证书或私钥认证
-    let identity = host.identity.trim();
+    let identity = identity.trim();
     if !identity.is_empty() {
         let path = expand_home(identity);
         let passphrase = credentials.passphrase.as_deref().filter(|s| !s.is_empty());
@@ -78,12 +77,12 @@ pub(super) async fn authenticate(
         };
         let result = if let Some(cert) = cert {
             session
-                .authenticate_openssh_cert(&user, key, cert)
+                .authenticate_openssh_cert(user, key, cert)
                 .await
                 .map_err(|e| e.to_string())?
         } else {
             session
-                .authenticate_publickey(&user, key)
+                .authenticate_publickey(user, key)
                 .await
                 .map_err(|e| e.to_string())?
         };
@@ -104,7 +103,7 @@ pub(super) async fn authenticate(
                 identity,
             };
             let result = session
-                .authenticate_publickey_with(&user, public, rsa_hash, &mut signer)
+                .authenticate_publickey_with(user, public, rsa_hash, &mut signer)
                 .await;
             if let Ok(auth) = result
                 && auth.success()
@@ -120,7 +119,7 @@ pub(super) async fn authenticate(
         let answers = ask(
             events,
             AuthPrompt::Password {
-                instruction: tf!("输入 {}@{} 的密码", user, host.host),
+                instruction: tf!("输入 {} 的密码", target_label),
             },
         )
         .await;
@@ -128,7 +127,7 @@ pub(super) async fn authenticate(
             return Err(tr!("用户取消认证").into());
         };
         let result = session
-            .authenticate_password(&user, password)
+            .authenticate_password(user, password)
             .await
             .map_err(|e| e.to_string())?;
         if result.success() {
@@ -136,7 +135,7 @@ pub(super) async fn authenticate(
         }
         if !tried_keyboard_interactive {
             tried_keyboard_interactive = true;
-            if keyboard_interactive(session, &user, events).await.is_ok() {
+            if keyboard_interactive(session, user, events).await.is_ok() {
                 return Ok(());
             }
         }

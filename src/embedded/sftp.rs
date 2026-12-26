@@ -66,7 +66,7 @@ pub enum SftpEvent {
 }
 
 /// 在已认证的 SSH 连接上打开持久 SFTP 子系统。
-pub async fn open(session: &mut Handle<ClientHandler>) -> Result<SftpSession, String> {
+pub async fn open(session: &Handle<ClientHandler>) -> Result<SftpSession, String> {
     let channel = session
         .channel_open_session()
         .await

@@ -180,7 +180,9 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
 
                 field(ui, tr!("跳板机（可选）"), |ui| {
                     ui.text_input(&mut state.jump)
-                        .placeholder(tr!("本启动器中的主机别名，或 user@host:port"))
+                        .placeholder(tr!(
+                            "本启动器中的主机别名，或 user@host:port（多跳用逗号分隔）"
+                        ))
                         .mono()
                         .w_fill();
                 });
@@ -231,10 +233,17 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
 
                 field(ui, tr!("额外 SSH 参数（可选）"), |ui| {
                     ui.text_input(&mut state.extra_args)
-                        .placeholder("-o ServerAliveInterval=60  -L 8080:localhost:80")
+                        .placeholder(tr!(
+                            "-o ServerAliveInterval=60  -L 8080:localhost:80  -D 1080"
+                        ))
                         .mono()
                         .w_fill();
                 });
+                ui.text(tr!(
+                    "内置 SSH 支持 -J / -L / -R / -D、SOCKS5 与常用 -o 选项；不支持的选项会明确提示"
+                ))
+                .text_sm()
+                .muted();
 
                 ui.separator();
                 ui.text(tr!("登录凭证（可选）"))

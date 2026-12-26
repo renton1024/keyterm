@@ -2,12 +2,18 @@
 
 pub mod cwd;
 pub mod history;
+pub mod jump;
 pub mod known_hosts;
+pub mod options;
+pub mod port_forward;
 pub mod session;
+#[path = "session_auth.rs"]
+mod session_auth;
 pub mod sftp;
 pub mod terminal;
 mod termwiz_screen;
 pub mod tmux;
+pub mod tunnel;
 
 use std::collections::HashMap;
 
@@ -80,3 +86,6 @@ impl SessionManager {
         self.sessions.is_empty()
     }
 }
+
+#[cfg(test)]
+mod options_e2e;

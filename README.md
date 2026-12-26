@@ -26,7 +26,7 @@ Keep every SSH host in one place, double-click to connect, and get a real termin
 
 | | |
 |---|---|
-| **Pure-Rust SSH, no external dependency** | Built on `russh` + `termwiz` with the `ring` crypto backend. `known_hosts` verification, password / private key / OpenSSH certificate / ssh-agent / keyboard-interactive auth — all in-process. Prefer your usual `ssh`? Switch to system terminal mode anytime. |
+| **Pure-Rust SSH, no external dependency** | Built on `russh` + `termwiz` with the `ring` crypto backend. `known_hosts` verification, password / private key / OpenSSH certificate / ssh-agent / keyboard-interactive auth, multi-hop jump hosts (`-J`), local / remote / dynamic SOCKS5 port forwarding (`-L` / `-R` / `-D`) and common `-o` options — all in-process. Prefer your usual `ssh`? Switch to system terminal mode anytime. |
 | **A host tree that actually helps** | Resizable sidebar with groups, favorites, recent connections, instant search, live TCP latency badges, and one-click `~/.ssh/config` import. Pick a host with the keyboard or the mouse. |
 | **A terminal, not a text box** | ANSI true color, 2000-line scrollback, drag-to-select copy, smooth `Ctrl` / `⌘` + scroll zoom, multi-tab sessions, ghost-text command history suggestions (local shell history + remote history), and tmux session switching / creation. |
 | **SFTP side panel** *(new in 0.4.0)* | Browse remote directories alongside your shell, navigate by breadcrumbs or path, drag & drop files and folders to upload, with live transfer speed and ETA. Stays in sync with the terminal's working directory. |
@@ -77,7 +77,7 @@ Current release: **v0.4.0** · See [CHANGELOG.md](CHANGELOG.md) for the full his
 **Current scope to be aware of:**
 
 - The SFTP panel supports remote directory browsing and **uploads** (files and folders); download, rename and delete are not implemented yet.
-- Jump hosts (`-J`), port forwarding and custom `ssh` options in a host's **extra args** apply to **system terminal mode**. The embedded SSH client does not yet establish jump tunnels or parse extra args.
+- Both connection modes support multi-hop jump hosts (`-J`), local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`) port forwarding, and common `-o` options (`ServerAliveInterval`, `ServerAliveCountMax`, `ConnectTimeout`, `IdentityFile`, `ProxyJump`, `LocalForward`, `RemoteForward`, `DynamicForward`, `User`, `HostName`, `Port`). Embedded mode rejects OpenSSH-only options such as `ProxyCommand`, X11 / agent forwarding, custom `UserKnownHostsFile` and `StrictHostKeyChecking=no`, and warns on cosmetic flags like `-C` / `-v` — never silently ignoring them. Switch to system terminal mode for full `ssh` compatibility.
 
 ## Install
 
@@ -157,8 +157,9 @@ Hold `Ctrl` and scroll in the terminal for continuous font zoom (on macOS `⌘` 
 - Authentication: password, private key (including encrypted keys), OpenSSH certificate, ssh-agent, and keyboard-interactive (e.g. 2FA).
 - Multi-tab sessions with ANSI true color, 2000-line scrollback, drag-to-select copy, OSC 7 working-directory tracking, continuous font zoom, and `Ctrl+R` / `Ctrl+A..Z` passthrough.
 - Command history suggestions as ghost text: local `bash` / `zsh` / `fish` history and remote shell history fetched over a separate SSH channel.
+- Multi-hop `ProxyJump` chains establish `direct-tcpip` tunnels through each bastion; `-L` / `-R` / `-D` forwarders stay active for the lifetime of the session and report their listening addresses in the terminal.
 - One-click tmux session switcher, named session creation, in-list rename and a key-binding cheat sheet.
-- System terminal fallback: macOS Terminal.app / iTerm2, Windows Terminal / PowerShell / cmd, Linux `gnome-terminal` / Konsole / xterm. This mode is where jump hosts (`-J`), port forwarding and extra `ssh` arguments take effect.
+- System terminal fallback: macOS Terminal.app / iTerm2, Windows Terminal / PowerShell / cmd, Linux `gnome-terminal` / Konsole / xterm — use it for full `ssh` option compatibility (e.g. `ProxyCommand`, X11 / agent forwarding, compression).
 
 </details>
 

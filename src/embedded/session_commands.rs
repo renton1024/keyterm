@@ -9,7 +9,7 @@ use crate::embedded::history;
 use crate::embedded::tmux::{self, TmuxSession};
 
 /// 通过独立 exec 通道读取远端 shell 历史，带 4 秒超时与 2MB 上限。
-pub(super) async fn fetch_remote_history_cmd(session: &mut Handle<ClientHandler>) -> Vec<String> {
+pub(super) async fn fetch_remote_history_cmd(session: &Handle<ClientHandler>) -> Vec<String> {
     let Ok(mut channel) = session.channel_open_session().await else {
         return Vec::new();
     };
@@ -41,7 +41,7 @@ pub(super) async fn fetch_remote_history_cmd(session: &mut Handle<ClientHandler>
 
 /// 通过独立 exec 通道只读查询远端 tmux 会话列表，带 4 秒超时与 256KB 上限。
 pub(super) async fn fetch_tmux_sessions(
-    session: &mut Handle<ClientHandler>,
+    session: &Handle<ClientHandler>,
 ) -> Result<Vec<TmuxSession>, String> {
     let mut channel = session
         .channel_open_session()
@@ -69,7 +69,7 @@ pub(super) async fn fetch_tmux_sessions(
 
 /// 通过独立 exec 通道执行 `tmux rename-session`，带 4 秒超时与 stderr 错误提取。
 pub(super) async fn rename_tmux_session(
-    session: &mut Handle<ClientHandler>,
+    session: &Handle<ClientHandler>,
     old: &str,
     new: &str,
 ) -> Result<String, String> {

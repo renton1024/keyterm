@@ -1,16 +1,17 @@
 //! russh 客户端会话：主机密钥校验、认证、PTY shell 与双向数据流。
 
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use russh::client::{self, Handle};
+use russh::ChannelOpenFailure;
+use russh::client::{self, ChannelOpenHandle, Handle, Msg};
 use russh::keys::PublicKeyOrCertificate;
-use russh::{ChannelMsg, Disconnect, Error as RusshError};
+use russh::{Channel, ChannelMsg, Disconnect, Error as RusshError};
 use russh_sftp::client::SftpSession;
+use tokio::net::TcpStream;
 use tokio::sync::{mpsc as tokio_mpsc, oneshot};
 
-#[path = "session_auth.rs"]
-mod session_auth;
 #[path = "session_commands.rs"]
 mod session_commands;
 
@@ -18,7 +19,11 @@ use crate::model::Host;
 
 use super::cwd::{self, CwdFilter};
 use super::history::{self, HistoryStore};
+use super::jump;
 use super::known_hosts::{self, HostKeyInfo, HostKeyStatus};
+use super::options::SshOptions;
+use super::port_forward::{self, RemoteForwardTable};
+use super::session_auth;
 use super::sftp::{SftpEvent, SftpRequest, SftpUploadRequest};
 use super::terminal::TerminalScreen;
 use super::tmux::{TmuxRequest, TmuxSession};
@@ -339,6 +344,8 @@ impl EmbeddedSession {
 pub(crate) struct ClientHandler {
     host: Host,
     events: EventSender,
+    prompt_label: Option<String>,
+    remote_forwards: RemoteForwardTable,
 }
 
 impl client::Handler for ClientHandler {
@@ -360,6 +367,11 @@ impl client::Handler for ClientHandler {
         let _ = self
             .events
             .send(SessionEvent::Status(SessionStatus::Verifying));
+        if let Some(label) = &self.prompt_label {
+            let _ = self.events.send(SessionEvent::Output(
+                tf!("\x1b[90m[校验跳板机 {} 的主机密钥]\x1b[0m\r\n", label).into_bytes(),
+            ));
+        }
         let status = known_hosts::check(
             &self.host.host,
             self.host.port,
@@ -409,6 +421,53 @@ impl client::Handler for ClientHandler {
             }
             _ => Ok(false),
         }
+    }
+
+    /// 远端端口转发（`-R`）收到新连接时，连接到本地目标并转发数据。
+    #[allow(clippy::too_many_arguments)]
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let target = {
+            let table = self
+                .remote_forwards
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            table
+                .iter()
+                .find(|(bind, port, _)| {
+                    u32::from(*port) == connected_port
+                        && (bind == connected_address
+                            || bind == "0.0.0.0"
+                            || bind == "::"
+                            || connected_address == "127.0.0.1"
+                            || connected_address == "::1")
+                })
+                .map(|(_, _, spec)| spec.clone())
+        };
+        let Some(spec) = target else {
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        };
+        let Ok(local) = TcpStream::connect((spec.target_host.as_str(), spec.target_port)).await
+        else {
+            reply.reject(ChannelOpenFailure::ConnectFailed).await;
+            return Ok(());
+        };
+        reply.accept().await;
+        tokio::spawn(async move {
+            super::tunnel::bridge(local, super::tunnel::ChannelStream::new(channel)).await;
+        });
+        Ok(())
     }
 }
 
@@ -495,26 +554,56 @@ async fn run(
         credentials,
         ..
     } = options;
-    let target = (host.host.as_str(), host.port);
+    let opts = match SshOptions::resolve(&host, connect_timeout) {
+        Ok(opts) => opts,
+        Err(err) => {
+            finish(&events, err);
+            return;
+        }
+    };
+    for warning in &opts.warnings {
+        let _ = events.send(SessionEvent::Output(
+            tfn!("\x1b[33m[{warning}]\x1b[0m\r\n", warning => warning).into_bytes(),
+        ));
+    }
     let mut config = client::Config::default();
     config.inactivity_timeout = None;
-    config.keepalive_interval = Some(Duration::from_secs(30));
-    config.keepalive_max = 3;
-    let config = std::sync::Arc::new(config);
+    config.keepalive_interval = opts.keepalive_interval;
+    config.keepalive_max = opts.keepalive_max;
+    let config = Arc::new(config);
+    let mut final_host = host.clone();
+    final_host.user = opts.user.clone();
+    final_host.host = opts.host.clone();
+    final_host.port = opts.port;
+    final_host.identity = opts.identity.clone();
+    let remote_table: RemoteForwardTable = Arc::new(Mutex::new(Vec::new()));
+    let make_handler = |h: Host, label: Option<String>| ClientHandler {
+        host: h,
+        events: events.clone(),
+        prompt_label: label,
+        remote_forwards: Arc::clone(&remote_table),
+    };
 
     let connect = tokio::time::timeout(
-        Duration::from_secs(connect_timeout.max(1)),
-        client::connect(
-            config,
-            target,
-            ClientHandler {
-                host: host.clone(),
-                events: events.clone(),
-            },
-        ),
+        std::time::Duration::from_secs(opts.connect_timeout),
+        async {
+            let (hop_handles, stream) = jump::open_target_stream(
+                &opts,
+                config.clone(),
+                &events,
+                &credentials,
+                &make_handler,
+            )
+            .await?;
+            let handle =
+                client::connect_stream(config, stream, make_handler(final_host.clone(), None))
+                    .await
+                    .map_err(|e| e.to_string())?;
+            Ok::<_, String>((hop_handles, handle))
+        },
     );
-    let mut session = match connect.await {
-        Ok(Ok(handle)) => handle,
+    let (hop_handles, mut session) = match connect.await {
+        Ok(Ok(pair)) => pair,
         Ok(Err(err)) => {
             finish(&events, tfn!("连接失败：{err}", err => err));
             return;
@@ -522,18 +611,28 @@ async fn run(
         Err(_) => {
             finish(
                 &events,
-                tfn!("连接超时（{connect_timeout} 秒）", connect_timeout => connect_timeout),
+                tfn!("连接超时（{timeout} 秒）", timeout => opts.connect_timeout),
             );
             return;
         }
     };
 
     let _ = events.send(SessionEvent::Status(SessionStatus::Authenticating));
-    if let Err(err) = session_auth::authenticate(&mut session, &host, &events, credentials).await {
+    if let Err(err) = session_auth::authenticate(
+        &mut session,
+        &opts.user,
+        &opts.host,
+        &opts.identity,
+        &events,
+        credentials,
+    )
+    .await
+    {
         finish(&events, err);
         return;
     }
 
+    let session = Arc::new(session);
     let mut channel = match session.channel_open_session().await {
         Ok(channel) => channel,
         Err(err) => {
@@ -566,22 +665,31 @@ async fn run(
     let history_events = events.clone();
     let mut sftp_session: Option<SftpSession> = None;
     tokio::spawn(async move {
+        // 保持跳板机会话句柄存活直至本次 SSH 会话结束。
+        let _hop_handles = hop_handles;
         if fetch_remote_history {
-            let lines = session_commands::fetch_remote_history_cmd(&mut session).await;
+            let lines = session_commands::fetch_remote_history_cmd(&session).await;
             let _ = history_events.send(SessionEvent::History(lines));
         }
+        let forward = port_forward::ForwardRuntime::start(
+            &opts,
+            Arc::clone(&session),
+            &history_events,
+            &remote_table,
+        )
+        .await;
         loop {
             tokio::select! {
                 _ = &mut disconnect_rx => break,
                 request = sftp_requests.recv() => {
                     match request {
                         Some(SftpRequest::List { path }) => {
-                            if let Some(sftp) = ensure_sftp(&mut session, &mut sftp_session, &history_events).await {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &history_events).await {
                                 super::sftp::list(sftp, &path, &history_events).await;
                             }
                         }
                         Some(SftpRequest::Upload { paths, remote_dir }) => {
-                            if let Some(sftp) = ensure_sftp(&mut session, &mut sftp_session, &history_events).await {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &history_events).await {
                                 super::sftp::upload(
                                     sftp,
                                     SftpUploadRequest { paths, remote_dir },
@@ -595,13 +703,13 @@ async fn run(
                 request = tmux_requests.recv() => {
                     match request {
                         Some(TmuxRequest::List) => {
-                            let result = session_commands::fetch_tmux_sessions(&mut session).await;
+                            let result = session_commands::fetch_tmux_sessions(&session).await;
                             let _ = history_events.send(SessionEvent::TmuxList(result));
                         }
                         Some(TmuxRequest::Rename { old, new }) => {
-                            let result = session_commands::rename_tmux_session(&mut session, &old, &new).await;
+                            let result = session_commands::rename_tmux_session(&session, &old, &new).await;
                             let _ = history_events.send(SessionEvent::TmuxRename(result));
-                            let list = session_commands::fetch_tmux_sessions(&mut session).await;
+                            let list = session_commands::fetch_tmux_sessions(&session).await;
                             let _ = history_events.send(SessionEvent::TmuxList(list));
                         }
                         None => {}
@@ -609,13 +717,13 @@ async fn run(
                 }
             }
         }
+        forward.stop().await;
         let _ = session
             .disconnect(Disconnect::ByApplication, "", "English")
             .await;
     });
 
     let _ = events.send(SessionEvent::Status(SessionStatus::Connected));
-    let mut disconnect_requested = false;
 
     loop {
         tokio::select! {
@@ -629,10 +737,7 @@ async fn run(
                     Some(Control::Resize { rows, cols }) => {
                         let _ = channel.window_change(u32::from(cols), u32::from(rows), 0, 0).await;
                     }
-                    Some(Control::Disconnect) | None => {
-                        disconnect_requested = true;
-                        break;
-                    }
+                    Some(Control::Disconnect) | None => break,
                 }
             }
             msg = channel.wait() => {
@@ -663,15 +768,13 @@ async fn run(
         }
     }
 
-    if disconnect_requested {
-        let _ = disconnect_tx.send(());
-    }
+    let _ = disconnect_tx.send(());
     finish(&events, tr!("会话结束").to_string());
 }
 
 /// 懒加载并复用持久 SFTP 子系统会话。
 async fn ensure_sftp<'a>(
-    session: &mut Handle<ClientHandler>,
+    session: &Handle<ClientHandler>,
     slot: &'a mut Option<SftpSession>,
     events: &EventSender,
 ) -> Option<&'a SftpSession> {
@@ -693,7 +796,7 @@ fn finish(events: &EventSender, reason: String) {
     let _ = events.send(SessionEvent::Status(SessionStatus::Disconnected(reason)));
 }
 
-fn expand_home(path: &str) -> String {
+pub(super) fn expand_home(path: &str) -> String {
     if let Some(rest) = path.strip_prefix("~/")
         && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
     {
