@@ -2,7 +2,7 @@
 name = "keyterm"
 version = "0.8.1"
 edition = "2024"
-description = "A lightweight, native SSH terminal launcher with built-in SSH client, built with Rust and CPUI"
+description = "A lightweight, native SSH terminal launcher with built-in SSH client, with independent GPUI and CPUI frontends"
 license = "MIT"
 readme = "README.md"
 keywords = ["ssh", "terminal", "sftp", "tmux"]
@@ -43,6 +43,10 @@ termwiz = "0.23.3"
 # OSC 52 剪贴板写回的 base64 编解码
 base64 = "0.22"
 
+# gpui 0.2.2 -> zed-async-tar -> xattr 0.2.3 在 Linux 上引用 libc::ENOATTR，
+# 该常量在 libc 0.2.190+ 被移除；本地补丁改用等价的 ENODATA。
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
 
 [dev-dependencies]
 rand = { version = "0.10", features = ["thread_rng"] }
