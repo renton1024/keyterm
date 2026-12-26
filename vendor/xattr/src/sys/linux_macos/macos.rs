@@ -1,4 +1,4 @@
-use libc::{c_char, c_int, c_void, size_t, ssize_t, u32};
+use libc::{c_char, c_int, c_void, size_t, ssize_t};
 
 const XATTR_NOFOLLOW: c_int = 0x0001;
 
