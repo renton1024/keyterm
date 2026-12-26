@@ -291,6 +291,14 @@ fn connection_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
     if settings.auto_probe != auto_probe_before {
         *action = Action::SaveSettings(settings.clone());
     }
+    let auto_reconnect_before = settings.auto_reconnect;
+    ui.checkbox(
+        &mut settings.auto_reconnect,
+        tr!("内嵌 SSH 意外断线时自动重连（最多 5 次，指数退避）"),
+    );
+    if settings.auto_reconnect != auto_reconnect_before {
+        *action = Action::SaveSettings(settings.clone());
+    }
 
     ui.separator();
     ui.text(tr!("历史命令提示")).text_sm().font_medium().muted();

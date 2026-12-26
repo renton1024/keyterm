@@ -4,7 +4,7 @@ use cpui::{Color, Font, Painter, Rect};
 use termwiz::cell::{CellAttributes, Intensity, Underline};
 use termwiz::color::ColorAttribute;
 
-pub use super::termwiz_screen::TerminalScreen;
+pub use super::termwiz_screen::{MouseEventKind, MouseMode, MouseMods, TerminalScreen};
 
 pub const DEFAULT_FONT_SIZE: f32 = 12.0;
 pub const MIN_FONT_SIZE: f32 = 9.0;

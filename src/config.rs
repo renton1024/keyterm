@@ -154,6 +154,13 @@ pub struct Settings {
     pub history_source: HistorySource,
     /// 界面语言偏好；默认跟随系统语言。
     pub language: crate::i18n::Language,
+    /// 内嵌 SSH 意外断线时自动重连。
+    #[serde(default = "default_true")]
+    pub auto_reconnect: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -173,6 +180,7 @@ impl Default for Settings {
             history_suggest: true,
             history_source: HistorySource::Both,
             language: crate::i18n::Language::System,
+            auto_reconnect: true,
         }
     }
 }

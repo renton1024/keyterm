@@ -13,6 +13,7 @@ use terminal_view_prompt::{PromptResult, render_prompt};
 use crate::embedded::SessionManager;
 use crate::embedded::session::SessionStatus;
 use crate::embedded::terminal::{self};
+use crate::embedded::terminal::{MouseEventKind, MouseMode, MouseMods};
 
 pub const DEFAULT_ROWS: u16 = 28;
 pub const DEFAULT_COLS: u16 = 96;
@@ -45,6 +46,10 @@ pub struct TerminalViewState {
     pub focused_session_id: Option<String>,
     /// 内联认证提示中是否勾选「记住密码」。
     pub remember_inline_password: bool,
+    /// 鼠标上报模式下上一次发送的单元格，避免同格重复上报。
+    pub last_mouse_cell: Option<(usize, usize)>,
+    /// 已向远端上报的焦点状态，避免每帧重复发送。
+    pub focus_reported: Option<(String, bool)>,
 }
 
 impl TerminalViewState {
@@ -73,6 +78,7 @@ pub enum TerminalAction {
     SetFontSize(f32),
     RememberPassword { host_id: String, password: String },
     OpenSftp,
+    OpenLink(String),
 }
 
 /// 将窗口坐标换算为终端逻辑行列；拖动超出画布时钳制到边界。
@@ -99,6 +105,44 @@ fn cell_at(
         row: row.min(total_lines.saturating_sub(1)),
         col: col.min(cols),
     })
+}
+
+/// 将包含滚动历史的逻辑行换算为终端可见屏幕坐标（1-based 由鼠标编码负责）。
+fn screen_cell(cell: terminal::CellPos, scrollback: usize, rows: u16, cols: u16) -> (usize, usize) {
+    let row = cell
+        .row
+        .saturating_sub(scrollback)
+        .min(usize::from(rows.saturating_sub(1)));
+    let col = cell.col.min(usize::from(cols.saturating_sub(1)));
+    (col, row)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn report_mouse(
+    manager: &SessionManager,
+    state: &mut TerminalViewState,
+    kind: MouseEventKind,
+    cell: terminal::CellPos,
+    scrollback: usize,
+    rows: u16,
+    cols: u16,
+    mods: MouseMods,
+) {
+    let (col, row) = screen_cell(cell, scrollback, rows, cols);
+    let repeats = matches!(
+        kind,
+        MouseEventKind::DragLeft
+            | MouseEventKind::DragMiddle
+            | MouseEventKind::DragRight
+            | MouseEventKind::Move
+    );
+    if repeats && state.last_mouse_cell == Some((col, row)) {
+        return;
+    }
+    state.last_mouse_cell = Some((col, row));
+    if let Some(session) = manager.active() {
+        session.send_mouse(kind, col, row, mods);
+    }
 }
 
 impl TerminalViewState {
@@ -128,6 +172,11 @@ pub fn show(
 ) -> TerminalAction {
     let mut action = TerminalAction::None;
     let mut user_input = false;
+    // 远端应用（vim / tmux 等）启用鼠标上报时，把鼠标交给 PTY；按住 Shift 可临时恢复选区。
+    let mouse_active = manager
+        .active()
+        .is_some_and(|s| s.screen.mouse_mode() != MouseMode::None);
+    let allow_selection = !mouse_active || ui.input().shift;
 
     // 逐帧向目标字号缓动；动画期间主动请求重绘，直到收敛。
     let now = Instant::now();
@@ -296,7 +345,8 @@ pub fn show(
             };
 
             // 拖选时用上一帧的画布矩形即时更新终点，避免高亮延迟一帧。
-            if state.dragging
+            if allow_selection
+                && state.dragging
                 && ui.input().down
                 && let Some(pointer) = ui.pointer()
                 && let Some(cell) = cell_at(
@@ -316,6 +366,7 @@ pub fn show(
             }
 
             let mut zoom_factor = None;
+            let mut mouse_wheel_consumed = false;
             let previous_offset = state.scroll_offset;
             let (_, scroll_area) = ui.scroll().w_fill().fill().children_with_response(|ui| {
                 let term = ui
@@ -371,10 +422,58 @@ pub fn show(
                 }
 
                 let rect = term.rect();
-                state.term_rect = rect;
-                if term.hovered() || state.dragging {
-                    ui.set_cursor(CursorIcon::Text);
+                // 远端启用鼠标上报且未按住 Shift 时，滚轮作为 xterm 按钮 64/65 上报给应用。
+                if mouse_active
+                    && !ui.input().shift
+                    && term.hovered()
+                    && (ui.input().scroll != 0.0 || ui.input().scroll_x != 0.0)
+                    && let Some(session) = manager.active()
+                {
+                    let (col, row) = ui
+                        .pointer()
+                        .and_then(|p| {
+                            cell_at(
+                                rect,
+                                p,
+                                state.cell_width,
+                                font_size,
+                                total_lines,
+                                usize::from(cols),
+                            )
+                        })
+                        .map(|c| screen_cell(c, session.screen.scrollback_len(), rows, cols))
+                        .unwrap_or((0, 0));
+                    let mods = MouseMods {
+                        ctrl: false,
+                        alt: false,
+                        shift: ui.input().shift,
+                    };
+                    let mut sent = false;
+                    if ui.input().scroll < 0.0 {
+                        sent |= session.send_mouse(MouseEventKind::WheelUp, col, row, mods);
+                    } else if ui.input().scroll > 0.0 {
+                        sent |= session.send_mouse(MouseEventKind::WheelDown, col, row, mods);
+                    }
+                    if ui.input().scroll_x < 0.0 {
+                        sent |= session.send_mouse(MouseEventKind::WheelLeft, col, row, mods);
+                    } else if ui.input().scroll_x > 0.0 {
+                        sent |= session.send_mouse(MouseEventKind::WheelRight, col, row, mods);
+                    }
+                    mouse_wheel_consumed = sent;
                 }
+
+                // DECSET 1004 焦点事件：只在状态变化时上报一次。
+                if let Some(session) = manager.active() {
+                    let focused = term.focused();
+                    let key = (session.id.clone(), focused);
+                    if state.focus_reported.as_ref() != Some(&key) {
+                        state.focus_reported = Some(key);
+                        session.send_focus(focused);
+                    }
+                }
+
+                state.term_rect = rect;
+                let scrollback = manager.active().map_or(0, |s| s.screen.scrollback_len());
                 let pointer_cell = ui.pointer().and_then(|p| {
                     cell_at(
                         rect,
@@ -385,9 +484,50 @@ pub fn show(
                         usize::from(cols),
                     )
                 });
+                let hover_link = if allow_selection {
+                    pointer_cell.and_then(|cell| {
+                        manager
+                            .active()
+                            .and_then(|s| s.screen.hyperlink_at(cell.row, cell.col))
+                    })
+                } else {
+                    None
+                };
+                if hover_link.is_some() {
+                    ui.set_cursor(CursorIcon::Pointer);
+                    ui.tooltip(&term, hover_link.as_deref().unwrap_or_default());
+                } else if term.hovered() || state.dragging {
+                    ui.set_cursor(CursorIcon::Text);
+                }
 
                 if term.pressed() {
-                    if !state.dragging {
+                    if !allow_selection {
+                        state.dragging = true;
+                        state.last_mouse_cell = None;
+                        if let Some(cell) = pointer_cell {
+                            let kind = if ui.input().middle_pressed {
+                                MouseEventKind::PressMiddle
+                            } else if ui.input().secondary {
+                                MouseEventKind::PressRight
+                            } else {
+                                MouseEventKind::PressLeft
+                            };
+                            report_mouse(
+                                manager,
+                                state,
+                                kind,
+                                cell,
+                                scrollback,
+                                rows,
+                                cols,
+                                MouseMods {
+                                    ctrl: false,
+                                    alt: false,
+                                    shift: ui.input().shift,
+                                },
+                            );
+                        }
+                    } else if !state.dragging {
                         state.dragging = true;
                         if let Some(id) = &active_id {
                             state.selection = pointer_cell.map(|cell| TerminalSelection {
@@ -408,7 +548,25 @@ pub fn show(
                     }
                 } else if state.dragging && !ui.input().down {
                     state.dragging = false;
-                    if let Some(text) = state.selected_text(manager) {
+                    if !allow_selection {
+                        if let Some(cell) = pointer_cell {
+                            report_mouse(
+                                manager,
+                                state,
+                                MouseEventKind::Release,
+                                cell,
+                                scrollback,
+                                rows,
+                                cols,
+                                MouseMods {
+                                    ctrl: false,
+                                    alt: false,
+                                    shift: ui.input().shift,
+                                },
+                            );
+                        }
+                        state.last_mouse_cell = None;
+                    } else if let Some(text) = state.selected_text(manager) {
                         action = TerminalAction::CopySelection {
                             text,
                             notify: false,
@@ -416,41 +574,93 @@ pub fn show(
                     }
                 }
 
-                if term.clicked()
+                if !allow_selection
+                    && !state.dragging
+                    && term.hovered()
                     && let Some(cell) = pointer_cell
-                    && let Some(id) = &active_id
                 {
-                    let range = match term.clicks() {
-                        2 => manager
-                            .active()
-                            .and_then(|s| s.screen.word_range(cell.row, cell.col)),
-                        3.. => Some((
-                            0,
-                            manager
-                                .active()
-                                .and_then(|s| s.screen.line_len(cell.row))
-                                .unwrap_or(0),
-                        )),
-                        _ => None,
-                    };
-                    state.selection = range.map(|(from, to)| TerminalSelection {
-                        session_id: id.clone(),
-                        range: terminal::Selection {
-                            start: terminal::CellPos {
-                                row: cell.row,
-                                col: from,
-                            },
-                            end: terminal::CellPos {
-                                row: cell.row,
-                                col: to,
-                            },
+                    report_mouse(
+                        manager,
+                        state,
+                        MouseEventKind::Move,
+                        cell,
+                        scrollback,
+                        rows,
+                        cols,
+                        MouseMods {
+                            ctrl: false,
+                            alt: false,
+                            shift: ui.input().shift,
                         },
-                    });
-                    if let Some(text) = state.selected_text(manager) {
-                        action = TerminalAction::CopySelection {
-                            text,
-                            notify: false,
+                    );
+                }
+
+                if !allow_selection
+                    && state.dragging
+                    && let Some(cell) = pointer_cell
+                {
+                    let kind = if ui.input().middle_down {
+                        MouseEventKind::DragMiddle
+                    } else if ui.input().secondary {
+                        MouseEventKind::DragRight
+                    } else {
+                        MouseEventKind::DragLeft
+                    };
+                    report_mouse(
+                        manager,
+                        state,
+                        kind,
+                        cell,
+                        scrollback,
+                        rows,
+                        cols,
+                        MouseMods {
+                            ctrl: false,
+                            alt: false,
+                            shift: ui.input().shift,
+                        },
+                    );
+                }
+
+                if term.clicked() {
+                    if let Some(uri) = hover_link {
+                        action = TerminalAction::OpenLink(uri);
+                    } else if allow_selection
+                        && let Some(cell) = pointer_cell
+                        && let Some(id) = &active_id
+                    {
+                        let range = match term.clicks() {
+                            2 => manager
+                                .active()
+                                .and_then(|s| s.screen.word_range(cell.row, cell.col)),
+                            3.. => Some((
+                                0,
+                                manager
+                                    .active()
+                                    .and_then(|s| s.screen.line_len(cell.row))
+                                    .unwrap_or(0),
+                            )),
+                            _ => None,
                         };
+                        state.selection = range.map(|(from, to)| TerminalSelection {
+                            session_id: id.clone(),
+                            range: terminal::Selection {
+                                start: terminal::CellPos {
+                                    row: cell.row,
+                                    col: from,
+                                },
+                                end: terminal::CellPos {
+                                    row: cell.row,
+                                    col: to,
+                                },
+                            },
+                        });
+                        if let Some(text) = state.selected_text(manager) {
+                            action = TerminalAction::CopySelection {
+                                text,
+                                notify: false,
+                            };
+                        }
                     }
                 }
 
@@ -544,7 +754,7 @@ pub fn show(
 
             // macOS 的 Ctrl+滚轮仍会滚动区域，缩放帧内恢复原滚动位置避免跳动。
             state.scroll_offset = ui.scroll_offset(&scroll_area);
-            if zoom_factor.is_some() {
+            if zoom_factor.is_some() || mouse_wheel_consumed {
                 ui.set_scroll_offset(&scroll_area, previous_offset);
                 state.scroll_offset = previous_offset;
             } else if let Some(viewport) = ui.scroll_viewport(&scroll_area) {

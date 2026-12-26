@@ -2005,6 +2005,7 @@ dependencies = [
 name = "keyterm"
 version = "0.5.0"
 dependencies = [
+ "base64",
  "cpui",
  "hmac 0.12.1",
  "rand 0.10.5",
@@ -4253,6 +4254,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-link 0.101.0",

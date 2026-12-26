@@ -89,3 +89,6 @@ impl SessionManager {
 
 #[cfg(test)]
 mod options_e2e;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "sftp_e2e.rs"]
+mod sftp_e2e;

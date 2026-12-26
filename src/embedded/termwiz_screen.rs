@@ -1,4 +1,7 @@
-//! 基于 `termwiz` 的终端仿真：escape 解析 + Surface 网格 + 滚动历史与选区。
+//! 基于 `termwiz` 的终端仿真：escape 解析 + Surface 网格 + 滚动历史与选区，
+//! 以及 xterm 鼠标上报、OSC 52 剪贴板与 OSC 8 超链接。
+
+use std::sync::Arc;
 
 use termwiz::cell::{Cell, CellAttributes, Intensity, Underline};
 use termwiz::color::ColorAttribute;
@@ -8,10 +11,68 @@ use termwiz::escape::csi::{
 use termwiz::escape::esc::{Esc, EscCode};
 use termwiz::escape::parser::Parser;
 use termwiz::escape::{Action, ControlCode};
+use termwiz::hyperlink::Hyperlink;
 use termwiz::surface::line::Line;
 use termwiz::surface::{Change, CursorVisibility, Position, Surface};
 
 use super::terminal::{SCROLLBACK_CAPACITY, Selection};
+
+/// 终端向应用请求的鼠标上报级别（DECSET 1000 / 1002 / 1003）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MouseMode {
+    #[default]
+    None,
+    Press,
+    Drag,
+    Any,
+}
+
+/// 鼠标坐标编码（DESET 1005 / 1006 / 1016）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum MouseEncoding {
+    #[default]
+    X10,
+    Utf8,
+    Sgr,
+}
+
+/// 鼠标事件类型，映射到 xterm 协议按钮码。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseEventKind {
+    PressLeft,
+    PressMiddle,
+    PressRight,
+    Release,
+    DragLeft,
+    DragMiddle,
+    DragRight,
+    Move,
+    WheelUp,
+    WheelDown,
+    WheelLeft,
+    WheelRight,
+}
+
+/// 鼠标事件修饰键位（xterm 协议 Shift=4 / Alt=2 / Ctrl=1）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MouseMods {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+impl MouseMods {
+    fn bits(self) -> u8 {
+        u8::from(self.shift) * 4 + u8::from(self.alt) * 2 + u8::from(self.ctrl)
+    }
+}
+
+/// OSC 52 剪贴板动作。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardAction {
+    Set(String),
+    Query,
+}
 
 /// 终端屏幕状态：当前屏幕由 `termwiz::surface::Surface` 维护，滚出的行进入 `scrollback`。
 pub struct TerminalScreen {
@@ -21,6 +82,11 @@ pub struct TerminalScreen {
     attributes: CellAttributes,
     scroll_region: Option<(usize, usize)>,
     saved_cursor: (usize, usize),
+    mouse_mode: MouseMode,
+    mouse_encoding: MouseEncoding,
+    focus_tracking: bool,
+    hyperlink: Option<Arc<Hyperlink>>,
+    clipboard_actions: Vec<ClipboardAction>,
     pub(crate) revision: u64,
 }
 
@@ -35,7 +101,105 @@ impl TerminalScreen {
             attributes: CellAttributes::blank(),
             scroll_region: None,
             saved_cursor: (0, 0),
+            mouse_mode: MouseMode::None,
+            mouse_encoding: MouseEncoding::X10,
+            focus_tracking: false,
+            hyperlink: None,
+            clipboard_actions: Vec::new(),
             revision: 0,
+        }
+    }
+
+    /// 当前远端应用是否启用了鼠标上报。
+    pub fn mouse_mode(&self) -> MouseMode {
+        self.mouse_mode
+    }
+
+    /// 焦点进入/离开时上报 `\x1b[I` / `\x1b[O`。
+    pub fn focus_report(&self, gained: bool) -> Option<Vec<u8>> {
+        self.focus_tracking.then(|| {
+            if gained {
+                b"\x1b[I".to_vec()
+            } else {
+                b"\x1b[O".to_vec()
+            }
+        })
+    }
+
+    /// 消费本帧累积的 OSC 52 剪贴板动作。
+    pub fn take_clipboard_actions(&mut self) -> Vec<ClipboardAction> {
+        std::mem::take(&mut self.clipboard_actions)
+    }
+
+    /// 返回某个逻辑行、列上的 OSC 8 超链接 URI。
+    pub fn hyperlink_at(&self, row: usize, col: usize) -> Option<String> {
+        let cells = self.row_cells(row)?;
+        cells
+            .get(col)
+            .and_then(|cell| cell.attrs().hyperlink())
+            .map(|link| link.uri().to_string())
+    }
+
+    /// 按当前鼠标模式与编码生成 xterm 鼠标上报序列。
+    pub fn mouse_report(
+        &self,
+        kind: MouseEventKind,
+        col: usize,
+        row: usize,
+        mods: MouseMods,
+    ) -> Option<Vec<u8>> {
+        if self.mouse_mode == MouseMode::None {
+            return None;
+        }
+        let (button, pressed, moves) = match kind {
+            MouseEventKind::PressLeft => (0, true, false),
+            MouseEventKind::PressMiddle => (1, true, false),
+            MouseEventKind::PressRight => (2, true, false),
+            MouseEventKind::Release => (3, false, false),
+            MouseEventKind::DragLeft => (32, true, true),
+            MouseEventKind::DragMiddle => (33, true, true),
+            MouseEventKind::DragRight => (34, true, true),
+            MouseEventKind::Move => (35, true, true),
+            MouseEventKind::WheelUp => (64, true, false),
+            MouseEventKind::WheelDown => (65, true, false),
+            MouseEventKind::WheelLeft => (66, true, false),
+            MouseEventKind::WheelRight => (67, true, false),
+        };
+        let allowed = match self.mouse_mode {
+            MouseMode::None => false,
+            MouseMode::Press => !moves,
+            MouseMode::Drag => !matches!(kind, MouseEventKind::Move),
+            MouseMode::Any => true,
+        };
+        if !allowed {
+            return None;
+        }
+        let bits = mods.bits();
+        let cx = col.saturating_add(1).clamp(1, 223);
+        let cy = row.saturating_add(1).clamp(1, 223);
+        match self.mouse_encoding {
+            MouseEncoding::Sgr => {
+                let code = button + bits;
+                let suffix = if pressed { 'M' } else { 'm' };
+                Some(format!("\x1b[<{code};{cx};{cy}{suffix}").into_bytes())
+            }
+            MouseEncoding::X10 | MouseEncoding::Utf8 => {
+                // X10 编码仅支持按钮释放（button=3），拖放与滚轮在 X10 模式下统一用 button 编码。
+                let cb = if pressed { button + bits } else { 3 };
+                let mut out = vec![b'\x1b', b'[', b'M', 32 + cb];
+                if self.mouse_encoding == MouseEncoding::Utf8 {
+                    for coord in [cx + 32, cy + 32] {
+                        if let Some(ch) = char::from_u32(coord as u32) {
+                            let mut buf = [0u8; 4];
+                            out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                        }
+                    }
+                } else {
+                    out.push((32 + cx) as u8);
+                    out.push((32 + cy) as u8);
+                }
+                Some(out)
+            }
         }
     }
 
@@ -72,7 +236,6 @@ impl TerminalScreen {
         (rows as u16, cols as u16)
     }
 
-    #[cfg(test)]
     pub fn scrollback_len(&self) -> usize {
         self.scrollback.len()
     }
@@ -214,6 +377,21 @@ impl TerminalScreen {
                 | termwiz::escape::osc::OperatingSystemCommand::SetWindowTitle(title)
                 | termwiz::escape::osc::OperatingSystemCommand::SetWindowTitleSun(title) => {
                     self.surface.add_change(Change::Title(title));
+                }
+                termwiz::escape::osc::OperatingSystemCommand::SetHyperlink(link) => {
+                    let link = link.map(Arc::new);
+                    self.hyperlink = link.clone();
+                    self.attributes.set_hyperlink(link);
+                }
+                termwiz::escape::osc::OperatingSystemCommand::SetSelection(_, text) => {
+                    self.clipboard_actions.push(ClipboardAction::Set(text));
+                }
+                termwiz::escape::osc::OperatingSystemCommand::QuerySelection(_) => {
+                    self.clipboard_actions.push(ClipboardAction::Query);
+                }
+                termwiz::escape::osc::OperatingSystemCommand::ClearSelection(_) => {
+                    self.clipboard_actions
+                        .push(ClipboardAction::Set(String::new()));
                 }
                 _ => {}
             },
@@ -445,6 +623,46 @@ impl TerminalScreen {
             }
             _ => {}
         }
+        // xterm 鼠标上报与焦点事件：1000/1002/1003/1005/1006/1016/1004。
+        match mode_code.map(|code| code as u16) {
+            Some(1000) => {
+                self.mouse_mode = if show {
+                    MouseMode::Press
+                } else {
+                    MouseMode::None
+                }
+            }
+            Some(1002) => {
+                self.mouse_mode = if show {
+                    MouseMode::Drag
+                } else {
+                    MouseMode::None
+                }
+            }
+            Some(1003) => {
+                self.mouse_mode = if show {
+                    MouseMode::Any
+                } else {
+                    MouseMode::None
+                }
+            }
+            Some(1005) => {
+                self.mouse_encoding = if show {
+                    MouseEncoding::Utf8
+                } else {
+                    MouseEncoding::X10
+                };
+            }
+            Some(1006) | Some(1016) => {
+                self.mouse_encoding = if show {
+                    MouseEncoding::Sgr
+                } else {
+                    MouseEncoding::X10
+                };
+            }
+            Some(1004) => self.focus_tracking = show,
+            _ => {}
+        }
     }
 
     fn reset(&mut self) {
@@ -452,6 +670,10 @@ impl TerminalScreen {
         self.attributes = CellAttributes::blank();
         self.scroll_region = None;
         self.saved_cursor = (0, 0);
+        self.mouse_mode = MouseMode::None;
+        self.mouse_encoding = MouseEncoding::X10;
+        self.focus_tracking = false;
+        self.hyperlink = None;
         self.surface
             .add_change(Change::ClearScreen(ColorAttribute::Default));
         self.surface
@@ -708,6 +930,76 @@ mod tests {
         assert_eq!(term.row_text(0).as_deref(), Some("  abfghij"));
         term.process(b"\r\x1b[4C\x1b[K");
         assert_eq!(term.row_text(0).as_deref(), Some("  ab"));
+    }
+
+    #[test]
+    fn reports_mouse_events_for_vim_and_tmux() {
+        let mut term = TerminalScreen::new(10, 40);
+        assert_eq!(term.mouse_mode(), MouseMode::None);
+        assert_eq!(
+            term.mouse_report(MouseEventKind::PressLeft, 2, 3, MouseMods::default()),
+            None
+        );
+        term.process(b"\x1b[?1000h\x1b[?1002h\x1b[?1006h");
+        assert_eq!(term.mouse_mode(), MouseMode::Drag);
+        assert_eq!(
+            term.mouse_report(MouseEventKind::PressLeft, 2, 3, MouseMods::default()),
+            Some(b"\x1b[<0;3;4M".to_vec())
+        );
+        assert_eq!(
+            term.mouse_report(MouseEventKind::Release, 2, 3, MouseMods::default()),
+            Some(b"\x1b[<3;3;4m".to_vec())
+        );
+        assert_eq!(
+            term.mouse_report(
+                MouseEventKind::DragLeft,
+                2,
+                3,
+                MouseMods {
+                    shift: true,
+                    ..Default::default()
+                }
+            ),
+            Some(b"\x1b[<36;3;4M".to_vec())
+        );
+        assert_eq!(
+            term.mouse_report(MouseEventKind::Move, 2, 3, MouseMods::default()),
+            None
+        );
+        term.process(b"\x1b[?1003h");
+        assert_eq!(term.mouse_mode(), MouseMode::Any);
+        assert_eq!(
+            term.mouse_report(MouseEventKind::Move, 1, 1, MouseMods::default()),
+            Some(b"\x1b[<35;2;2M".to_vec())
+        );
+        assert_eq!(
+            term.mouse_report(MouseEventKind::WheelUp, 1, 1, MouseMods::default()),
+            Some(b"\x1b[<64;2;2M".to_vec())
+        );
+        term.process(b"\x1b[?1003l\x1b[?1006l");
+        assert_eq!(term.mouse_mode(), MouseMode::None);
+        assert_eq!(
+            term.mouse_report(MouseEventKind::PressLeft, 1, 1, MouseMods::default()),
+            None
+        );
+    }
+
+    #[test]
+    fn handles_osc8_hyperlinks_and_osc52_clipboard() {
+        let mut term = TerminalScreen::new(3, 40);
+        term.process(b"\x1b]8;;https://example.com\x07link\x1b]8;;\x07");
+        assert_eq!(
+            term.hyperlink_at(0, 0).as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(term.hyperlink_at(0, 4), None);
+        // base64("hello") = aGVsbG8=
+        term.process(b"\x1b]52;c;aGVsbG8=\x07\x1b]52;c;?\x07");
+        assert_eq!(
+            term.take_clipboard_actions(),
+            vec![ClipboardAction::Set("hello".into()), ClipboardAction::Query]
+        );
+        assert!(term.take_clipboard_actions().is_empty());
     }
 
     #[test]

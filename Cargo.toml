@@ -36,9 +36,12 @@ ssh2-config = "0.10"
 russh-sftp = "4.0"
 # 终端仿真状态机（替代 vt100）
 termwiz = "0.23.3"
+# OSC 52 剪贴板写回的 base64 编解码
+base64 = "0.22"
 
 [dev-dependencies]
 rand = { version = "0.10", features = ["thread_rng"] }
+tokio = { version = "1", features = ["process"] }
 
 [profile.release]
 opt-level = 3

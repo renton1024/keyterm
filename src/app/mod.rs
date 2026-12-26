@@ -261,6 +261,7 @@ impl Launcher {
                         history,
                         fetch_remote_history: fetch_remote,
                         credentials,
+                        auto_reconnect: self.settings.auto_reconnect,
                     },
                 );
                 self.terminal_open = true;

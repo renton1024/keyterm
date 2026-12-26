@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/version-0.5.0-blue" alt="version 0.4.0" />
+  <img src="https://img.shields.io/badge/version-0.5.0-blue" alt="version 0.5.0" />
   <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
@@ -28,8 +28,8 @@ Keep every SSH host in one place, double-click to connect, and get a real termin
 |---|---|
 | **Pure-Rust SSH, no external dependency** | Built on `russh` + `termwiz` with the `ring` crypto backend. `known_hosts` verification, password / private key / OpenSSH certificate / ssh-agent / keyboard-interactive auth, multi-hop jump hosts (`-J`), local / remote / dynamic SOCKS5 port forwarding (`-L` / `-R` / `-D`) and common `-o` options — all in-process. Prefer your usual `ssh`? Switch to system terminal mode anytime. |
 | **A host tree that actually helps** | Resizable sidebar with groups, favorites, recent connections, instant search, live TCP latency badges, and one-click `~/.ssh/config` import. Pick a host with the keyboard or the mouse. |
-| **A terminal, not a text box** | ANSI true color, 2000-line scrollback, drag-to-select copy, smooth `Ctrl` / `⌘` + scroll zoom, multi-tab sessions, ghost-text command history suggestions (local shell history + remote history), and tmux session switching / creation. |
-| **SFTP side panel** *(new in 0.4.0)* | Browse remote directories alongside your shell, navigate by breadcrumbs or path, drag & drop files and folders to upload, with live transfer speed and ETA. Stays in sync with the terminal's working directory. |
+| **A terminal, not a text box** | ANSI true color, 2000-line scrollback, xterm mouse reporting for `vim` / `tmux`, OSC 52 clipboard write-back, clickable OSC 8 hyperlinks, drag-to-select copy, smooth `Ctrl` / `⌘` + scroll zoom, multi-tab sessions, ghost-text command history suggestions, tmux session switching, keepalive and automatic reconnect after unexpected drops. |
+| **Full SFTP side panel** | Browse remote directories alongside your shell with POSIX permissions, upload / download files and folders (with recursive traversal, resume and cancel), delete, rename, create directories, and monitor live transfer speed and ETA. Stays in sync with the terminal's working directory. |
 | **Made to feel like yours** | System / light / dark appearance, configurable UI and monospace fonts, five UI languages (简体中文 / 繁體中文 / English / 日本語 / 한국어), multiple named JSON configs, and a single-instance launcher that accepts a host on the command line. |
 
 ## Screenshots
@@ -66,17 +66,17 @@ Keep every SSH host in one place, double-click to connect, and get a real termin
 
 ## Version status
 
-Current release: **v0.4.0** · See [CHANGELOG.md](CHANGELOG.md) for the full history. Releases are published automatically from Conventional Commits pushed to `main`, and every release ships checksums (`SHA256SUMS.txt`) for all platform archives.
+See [CHANGELOG.md](CHANGELOG.md) for the full history and the badge above for the current version. Releases are published automatically from Conventional Commits pushed to `main`, and every release ships checksums (`SHA256SUMS.txt`) for all platform archives.
 
 | Version | Highlights |
 |---|---|
+| **0.5.0** | Multi-hop jump hosts (`-J`), local / remote / SOCKS5 port forwarding and extra `-o` options in embedded SSH mode |
 | **0.4.0** | SFTP redesigned as a right-side file manager with drag-and-drop upload, transfer speed and ETA |
 | **0.3.3** | Removed hardcoded Chinese strings from the English UI |
 | **0.3.2** | Private config file permissions (`0600` / `0700`), modularized session & i18n code with end-to-end SSH tests, CI supply-chain checks |
 
 **Current scope to be aware of:**
 
-- The SFTP panel supports remote directory browsing and **uploads** (files and folders); download, rename and delete are not implemented yet.
 - Both connection modes support multi-hop jump hosts (`-J`), local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`) port forwarding, and common `-o` options (`ServerAliveInterval`, `ServerAliveCountMax`, `ConnectTimeout`, `IdentityFile`, `ProxyJump`, `LocalForward`, `RemoteForward`, `DynamicForward`, `User`, `HostName`, `Port`). Embedded mode rejects OpenSSH-only options such as `ProxyCommand`, X11 / agent forwarding, custom `UserKnownHostsFile` and `StrictHostKeyChecking=no`, and warns on cosmetic flags like `-C` / `-v` — never silently ignoring them. Switch to system terminal mode for full `ssh` compatibility.
 
 ## Install
@@ -155,7 +155,8 @@ Hold `Ctrl` and scroll in the terminal for continuous font zoom (on macOS `⌘` 
 
 - `known_hosts` verification with hashed entries, wildcards and SHA256 fingerprint confirmation before trusting a new host.
 - Authentication: password, private key (including encrypted keys), OpenSSH certificate, ssh-agent, and keyboard-interactive (e.g. 2FA).
-- Multi-tab sessions with ANSI true color, 2000-line scrollback, drag-to-select copy, OSC 7 working-directory tracking, continuous font zoom, and `Ctrl+R` / `Ctrl+A..Z` passthrough.
+- Multi-tab sessions with ANSI true color, 2000-line scrollback, xterm mouse reporting (`1000` / `1002` / `1003`, SGR / X10 / UTF-8), OSC 52 clipboard write-back & query, clickable OSC 8 hyperlinks, focus events, OSC 7 working-directory tracking, drag-to-select copy (`Shift` overrides mouse reporting), continuous font zoom, and `Ctrl+R` / `Ctrl+A..Z` passthrough.
+- Configurable SSH keepalive (`ServerAliveInterval` / `ServerAliveCountMax`) plus exponential-backoff automatic reconnect after unexpected disconnects, with SFTP, tmux and port-forward channels rebuilt on the new session.
 - Command history suggestions as ghost text: local `bash` / `zsh` / `fish` history and remote shell history fetched over a separate SSH channel.
 - Multi-hop `ProxyJump` chains establish `direct-tcpip` tunnels through each bastion; `-L` / `-R` / `-D` forwarders stay active for the lifetime of the session and report their listening addresses in the terminal.
 - One-click tmux session switcher, named session creation, in-list rename and a key-binding cheat sheet.
@@ -164,12 +165,12 @@ Hold `Ctrl` and scroll in the terminal for continuous font zoom (on macOS `⌘` 
 </details>
 
 <details>
-<summary>SFTP side panel (0.4.0)</summary>
+<summary>SFTP side panel</summary>
 
 - Persistent SFTP subsystem per SSH connection; opens next to the terminal and follows `cd` via OSC 7, with manual sync.
-- Remote path input, breadcrumb navigation, parent / home shortcuts, sorted directory listing with file size and modification time.
-- Drag & drop local files or folders from Finder / Explorer onto the panel, or use the upload button / right-click action, with overall progress, transfer speed and ETA.
-- Copy remote path to clipboard from the file context menu.
+- Remote path input, breadcrumb navigation, parent / home shortcuts, sorted directory listing with type, size, POSIX permissions (`-rw-r--r--`, `drwxr-xr-x`) and modification time.
+- Upload and download files or folders recursively: drag & drop local items from Finder / Explorer onto the panel, or use the toolbar / context menu. Both directions support resume from partial transfers, cancel at any time, and show overall progress, live transfer speed and ETA.
+- Delete (recursive for directories, with confirmation), rename, create directory, and copy remote path from the file context menu.
 
 </details>
 
@@ -206,7 +207,7 @@ Hosts and settings are plain-text JSON stored in the platform config directory:
 | [cpui](https://github.com/DEEIX-AI/cpui) | CPU-rendered immediate-mode native UI |
 | [russh](https://github.com/Eugeny/russh) | Pure Rust SSH client (`ring` crypto backend) |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI escape parsing and terminal screen state |
-| [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP subsystem and file upload |
+| [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP subsystem and remote file management |
 | [ssh2-config](https://github.com/messense/ssh2-config-rs) | OpenSSH config parsing |
 | tokio | Async networking and session tasks |
 

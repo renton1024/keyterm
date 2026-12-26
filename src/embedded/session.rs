@@ -1,8 +1,9 @@
 //! russh 客户端会话：主机密钥校验、认证、PTY shell 与双向数据流。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use russh::ChannelOpenFailure;
 use russh::client::{self, ChannelOpenHandle, Handle, Msg};
@@ -24,8 +25,9 @@ use super::known_hosts::{self, HostKeyInfo, HostKeyStatus};
 use super::options::SshOptions;
 use super::port_forward::{self, RemoteForwardTable};
 use super::session_auth;
-use super::sftp::{SftpEvent, SftpRequest, SftpUploadRequest};
+use super::sftp::{SftpDownloadRequest, SftpEvent, SftpRequest, SftpUploadRequest};
 use super::terminal::TerminalScreen;
+use super::termwiz_screen::{ClipboardAction, MouseEventKind, MouseMods};
 use super::tmux::{TmuxRequest, TmuxSession};
 
 pub type EventSender = Sender<SessionEvent>;
@@ -46,7 +48,13 @@ pub struct SessionOptions {
     pub history: HistoryStore,
     pub fetch_remote_history: bool,
     pub credentials: Credentials,
+    /// 意外断线时自动重连（用户主动断开或认证失败不重试）。
+    pub auto_reconnect: bool,
 }
+
+/// 自动重连上限与退避基数。
+const MAX_RECONNECT_ATTEMPTS: u32 = 5;
+const RECONNECT_BASE_DELAY: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionStatus {
@@ -54,6 +62,11 @@ pub enum SessionStatus {
     Verifying,
     Authenticating,
     Connected,
+    Reconnecting {
+        attempt: u32,
+        max: u32,
+        reason: String,
+    },
     Disconnected(String),
 }
 
@@ -64,6 +77,14 @@ impl SessionStatus {
             Self::Verifying => tr!("校验主机密钥").into(),
             Self::Authenticating => tr!("认证中").into(),
             Self::Connected => tr!("已连接").into(),
+            Self::Reconnecting {
+                attempt,
+                max,
+                reason,
+            } => tfn!(
+                "重连中 {attempt}/{max} · {reason}",
+                attempt => attempt, max => max, reason => reason
+            ),
             Self::Disconnected(reason) => tfn!("已断开 · {reason}", reason => reason),
         }
     }
@@ -126,6 +147,12 @@ pub struct EmbeddedSession {
     pub sftp_tx: tokio_mpsc::UnboundedSender<SftpRequest>,
     /// 待 UI 消费的 SFTP 列表与传输事件。
     pub sftp_events: Vec<SftpEvent>,
+    /// 当前传输的取消标志（上传/下载共用）。
+    pub sftp_cancel: Arc<AtomicBool>,
+    /// 待 UI 写入系统剪贴板的 OSC 52 内容。
+    pub clipboard_writes: Vec<String>,
+    /// 待 UI 回应的 OSC 52 剪贴板查询次数。
+    pub clipboard_queries: usize,
     /// 远端 shell 当前工作目录（由 OSC 7 上报）。
     pub remote_cwd: Option<String>,
     cwd_filter: CwdFilter,
@@ -181,7 +208,70 @@ impl EmbeddedSession {
 
     /// 将文件/文件夹上传请求交给后台 SFTP 任务。
     pub fn start_sftp_upload(&self, paths: Vec<std::path::PathBuf>, remote_dir: String) {
-        let _ = self.sftp_tx.send(SftpRequest::Upload { paths, remote_dir });
+        self.sftp_cancel.store(false, Ordering::Relaxed);
+        let _ = self.sftp_tx.send(SftpRequest::Upload {
+            paths,
+            remote_dir,
+            cancel: Arc::clone(&self.sftp_cancel),
+        });
+    }
+
+    /// 下载远端文件或目录到本地目录。
+    pub fn start_sftp_download(
+        &self,
+        entries: Vec<crate::embedded::sftp::RemoteEntry>,
+        local_dir: std::path::PathBuf,
+    ) {
+        self.sftp_cancel.store(false, Ordering::Relaxed);
+        let _ = self.sftp_tx.send(SftpRequest::Download {
+            entries,
+            local_dir,
+            cancel: Arc::clone(&self.sftp_cancel),
+        });
+    }
+
+    /// 递归删除远端文件或目录。
+    pub fn start_sftp_delete(&self, entries: Vec<crate::embedded::sftp::RemoteEntry>) {
+        let _ = self.sftp_tx.send(SftpRequest::Delete { entries });
+    }
+
+    /// 重命名远端文件或目录。
+    pub fn start_sftp_rename(&self, from: String, to: String) {
+        let _ = self.sftp_tx.send(SftpRequest::Rename { from, to });
+    }
+
+    /// 在远端当前目录下新建子目录。
+    pub fn start_sftp_mkdir(&self, parent: String, name: String) {
+        let _ = self.sftp_tx.send(SftpRequest::Mkdir { parent, name });
+    }
+
+    /// 请求取消当前上传/下载；后台在下一个数据块边界退出并保留已传部分。
+    pub fn cancel_sftp(&self) {
+        self.sftp_cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// 根据终端鼠标模式生成 xterm 上报序列并发送至 PTY。
+    pub fn send_mouse(
+        &self,
+        kind: MouseEventKind,
+        col: usize,
+        row: usize,
+        mods: MouseMods,
+    ) -> bool {
+        let Some(bytes) = self.screen.mouse_report(kind, col, row, mods) else {
+            return false;
+        };
+        let _ = self.control.send(Control::Stdin(bytes));
+        true
+    }
+
+    /// 焦点变化时上报 `\x1b[I` / `\x1b[O`（DECSET 1004）。
+    pub fn send_focus(&self, gained: bool) -> bool {
+        let Some(bytes) = self.screen.focus_report(gained) else {
+            return false;
+        };
+        let _ = self.control.send(Control::Stdin(bytes));
+        true
     }
 
     /// 主动向 shell 查询一次当前目录，并屏蔽本次命令的回显。
@@ -300,6 +390,12 @@ impl EmbeddedSession {
                     }
                     if !filtered.is_empty() {
                         self.screen.process(&filtered);
+                        for action in self.screen.take_clipboard_actions() {
+                            match action {
+                                ClipboardAction::Set(text) => self.clipboard_writes.push(text),
+                                ClipboardAction::Query => self.clipboard_queries += 1,
+                            }
+                        }
                         self.sync_input_line();
                     }
                 }
@@ -308,13 +404,27 @@ impl EmbeddedSession {
                 SessionEvent::History(lines) => self.history.merge(lines),
                 SessionEvent::Sftp(event) => {
                     match &event {
-                        SftpEvent::Finished { files, bytes, .. } => {
-                            let line = tfn!("\r\n\x1b[90m[SFTP 上传完成：{files} 个文件，{} 字节]\x1b[0m\r\n", files => files ; bytes);
+                        SftpEvent::Finished {
+                            kind, files, bytes, ..
+                        } => {
+                            let label = kind.label();
+                            let line = tfn!(
+                                "\r\n\x1b[90m[SFTP {label}完成：{files} 个文件，{} 字节]\x1b[0m\r\n",
+                                label => label, files => files ; bytes
+                            );
+                            self.screen.process(line.as_bytes());
+                        }
+                        SftpEvent::Cancelled { kind, .. } => {
+                            let label = kind.label();
+                            let line = tfn!(
+                                "\r\n\x1b[33m[SFTP {}已取消]\x1b[0m\r\n",
+                                label => label
+                            );
                             self.screen.process(line.as_bytes());
                         }
                         SftpEvent::Failed(err) => {
                             let line =
-                                tfn!("\r\n\x1b[31m[SFTP 上传失败：{err}]\x1b[0m\r\n", err => err);
+                                tfn!("\r\n\x1b[31m[SFTP 操作失败：{err}]\x1b[0m\r\n", err => err);
                             self.screen.process(line.as_bytes());
                         }
                         _ => {}
@@ -503,6 +613,9 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
         control: control_tx,
         sftp_tx,
         sftp_events: Vec::new(),
+        sftp_cancel: Arc::new(AtomicBool::new(false)),
+        clipboard_writes: Vec::new(),
+        clipboard_queries: 0,
         remote_cwd: None,
         cwd_filter: CwdFilter::default(),
         cwd_probe_until: None,
@@ -538,6 +651,185 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
     (session, runtime)
 }
 
+/// 单次成功建立的 SSH 会话与其后台附属通道。
+struct ActiveConnection {
+    channel: Channel<Msg>,
+    sftp_tx: tokio_mpsc::UnboundedSender<SftpRequest>,
+    tmux_tx: tokio_mpsc::UnboundedSender<TmuxRequest>,
+    disconnect_tx: oneshot::Sender<()>,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn establish(
+    final_host: &Host,
+    opts: &SshOptions,
+    config: Arc<client::Config>,
+    events: &EventSender,
+    credentials: &Credentials,
+    rows: u16,
+    cols: u16,
+    fetch_remote_history: bool,
+    remote_table: RemoteForwardTable,
+) -> Result<ActiveConnection, String> {
+    let make_handler = |h: Host, label: Option<String>| ClientHandler {
+        host: h,
+        events: events.clone(),
+        prompt_label: label,
+        remote_forwards: Arc::clone(&remote_table),
+    };
+    let connect = tokio::time::timeout(Duration::from_secs(opts.connect_timeout), async {
+        let (hop_handles, stream) =
+            jump::open_target_stream(opts, config.clone(), events, credentials, make_handler)
+                .await?;
+        let handle = client::connect_stream(config, stream, make_handler(final_host.clone(), None))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>((hop_handles, handle))
+    });
+    let (hop_handles, mut session) = match connect.await {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(err)) => return Err(tfn!("连接失败：{err}", err => err)),
+        Err(_) => {
+            return Err(tfn!(
+                "连接超时（{timeout} 秒）",
+                timeout => opts.connect_timeout
+            ));
+        }
+    };
+
+    let _ = events.send(SessionEvent::Status(SessionStatus::Authenticating));
+    session_auth::authenticate(
+        &mut session,
+        &opts.user,
+        &opts.host,
+        &opts.identity,
+        events,
+        credentials.clone(),
+    )
+    .await?;
+
+    let session = Arc::new(session);
+    let channel = session
+        .channel_open_session()
+        .await
+        .map_err(|err| tfn!("打开会话通道失败：{err}", err => err))?;
+    channel
+        .request_pty(
+            false,
+            "xterm-256color",
+            u32::from(cols),
+            u32::from(rows),
+            0,
+            0,
+            &[],
+        )
+        .await
+        .map_err(|err| tfn!("请求 PTY 失败：{err}", err => err))?;
+    channel
+        .request_shell(false)
+        .await
+        .map_err(|err| tfn!("启动 shell 失败：{err}", err => err))?;
+
+    // 独立任务持有 Handle：主循环只通过 channel 与远端交互，
+    // 因此可以在后台静默拉取远端历史，不干扰主 shell 的 PTY。
+    let (disconnect_tx, mut disconnect_rx) = oneshot::channel::<()>();
+    let (conn_sftp_tx, mut conn_sftp_rx) = tokio_mpsc::unbounded_channel();
+    let (conn_tmux_tx, mut conn_tmux_rx) = tokio_mpsc::unbounded_channel();
+    let history_events = events.clone();
+    let sftp_events = events.clone();
+    let mut sftp_session: Option<SftpSession> = None;
+    let opts = opts.clone();
+    tokio::spawn(async move {
+        // 保持跳板机会话句柄存活直至本次 SSH 会话结束。
+        let _hop_handles = hop_handles;
+        if fetch_remote_history {
+            let lines = session_commands::fetch_remote_history_cmd(&session).await;
+            let _ = history_events.send(SessionEvent::History(lines));
+        }
+        let forward = port_forward::ForwardRuntime::start(
+            &opts,
+            Arc::clone(&session),
+            &history_events,
+            &remote_table,
+        )
+        .await;
+        loop {
+            tokio::select! {
+                _ = &mut disconnect_rx => break,
+                request = conn_sftp_rx.recv() => {
+                    match request {
+                        Some(SftpRequest::List { path }) => {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &sftp_events).await {
+                                super::sftp::list(sftp, &path, &sftp_events).await;
+                            }
+                        }
+                        Some(SftpRequest::Upload { paths, remote_dir, cancel }) => {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &sftp_events).await {
+                                super::sftp::upload(
+                                    sftp,
+                                    SftpUploadRequest { paths, remote_dir, cancel },
+                                    &sftp_events,
+                                ).await;
+                            }
+                        }
+                        Some(SftpRequest::Download { entries, local_dir, cancel }) => {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &sftp_events).await {
+                                super::sftp::download(
+                                    sftp,
+                                    SftpDownloadRequest { entries, local_dir, cancel },
+                                    &sftp_events,
+                                ).await;
+                            }
+                        }
+                        Some(SftpRequest::Delete { entries }) => {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &sftp_events).await {
+                                super::sftp::delete(sftp, &entries, &sftp_events).await;
+                            }
+                        }
+                        Some(SftpRequest::Rename { from, to }) => {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &sftp_events).await {
+                                super::sftp::rename(sftp, &from, &to, &sftp_events).await;
+                            }
+                        }
+                        Some(SftpRequest::Mkdir { parent, name }) => {
+                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &sftp_events).await {
+                                super::sftp::mkdir(sftp, &parent, name, &sftp_events).await;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                request = conn_tmux_rx.recv() => {
+                    match request {
+                        Some(TmuxRequest::List) => {
+                            let result = session_commands::fetch_tmux_sessions(&session).await;
+                            let _ = history_events.send(SessionEvent::TmuxList(result));
+                        }
+                        Some(TmuxRequest::Rename { old, new }) => {
+                            let result = session_commands::rename_tmux_session(&session, &old, &new).await;
+                            let _ = history_events.send(SessionEvent::TmuxRename(result));
+                            let list = session_commands::fetch_tmux_sessions(&session).await;
+                            let _ = history_events.send(SessionEvent::TmuxList(list));
+                        }
+                        None => {}
+                    }
+                }
+            }
+        }
+        forward.stop().await;
+        let _ = session
+            .disconnect(Disconnect::ByApplication, "", "English")
+            .await;
+    });
+
+    Ok(ActiveConnection {
+        channel,
+        sftp_tx: conn_sftp_tx,
+        tmux_tx: conn_tmux_tx,
+        disconnect_tx,
+    })
+}
+
 async fn run(
     host: Host,
     options: SessionOptions,
@@ -552,6 +844,7 @@ async fn run(
         cols,
         fetch_remote_history,
         credentials,
+        auto_reconnect,
         ..
     } = options;
     let opts = match SshOptions::resolve(&host, connect_timeout) {
@@ -577,199 +870,165 @@ async fn run(
     final_host.port = opts.port;
     final_host.identity = opts.identity.clone();
     let remote_table: RemoteForwardTable = Arc::new(Mutex::new(Vec::new()));
-    let make_handler = |h: Host, label: Option<String>| ClientHandler {
-        host: h,
-        events: events.clone(),
-        prompt_label: label,
-        remote_forwards: Arc::clone(&remote_table),
-    };
 
-    let connect = tokio::time::timeout(
-        std::time::Duration::from_secs(opts.connect_timeout),
-        async {
-            let (hop_handles, stream) = jump::open_target_stream(
-                &opts,
-                config.clone(),
-                &events,
-                &credentials,
-                &make_handler,
-            )
-            .await?;
-            let handle =
-                client::connect_stream(config, stream, make_handler(final_host.clone(), None))
-                    .await
-                    .map_err(|e| e.to_string())?;
-            Ok::<_, String>((hop_handles, handle))
-        },
-    );
-    let (hop_handles, mut session) = match connect.await {
-        Ok(Ok(pair)) => pair,
-        Ok(Err(err)) => {
-            finish(&events, tfn!("连接失败：{err}", err => err));
-            return;
-        }
-        Err(_) => {
-            finish(
-                &events,
-                tfn!("连接超时（{timeout} 秒）", timeout => opts.connect_timeout),
+    let mut attempt = 0u32;
+    let mut last_reason = String::new();
+    let mut reconnected = false;
+    loop {
+        if attempt > 0 {
+            let delay =
+                RECONNECT_BASE_DELAY * 2u32.saturating_pow(attempt.saturating_sub(1)).min(16);
+            let secs = delay.as_secs();
+            let _ = events.send(SessionEvent::Status(SessionStatus::Reconnecting {
+                attempt,
+                max: MAX_RECONNECT_ATTEMPTS,
+                reason: last_reason.clone(),
+            }));
+            let line = tfn!(
+                "\r\n\x1b[33m[连接中断：{reason}，{secs} 秒后自动重连（{attempt}/{max}）]\x1b[0m\r\n",
+                reason => last_reason, secs => secs, attempt => attempt, max => MAX_RECONNECT_ATTEMPTS
             );
-            return;
+            let _ = events.send(SessionEvent::Output(line.into_bytes()));
+            tokio::select! {
+                msg = control.recv() => match msg {
+                    Some(Control::Disconnect) | None => {
+                        finish(&events, tr!("会话结束").to_string());
+                        return;
+                    }
+                    _ => {}
+                },
+                _delay_done = tokio::time::sleep(delay) => {}
+            }
+        } else if !reconnected {
+            let _ = events.send(SessionEvent::Status(SessionStatus::Connecting));
         }
-    };
 
-    let _ = events.send(SessionEvent::Status(SessionStatus::Authenticating));
-    if let Err(err) = session_auth::authenticate(
-        &mut session,
-        &opts.user,
-        &opts.host,
-        &opts.identity,
-        &events,
-        credentials,
-    )
-    .await
-    {
-        finish(&events, err);
-        return;
-    }
-
-    let session = Arc::new(session);
-    let mut channel = match session.channel_open_session().await {
-        Ok(channel) => channel,
-        Err(err) => {
-            finish(&events, tfn!("打开会话通道失败：{err}", err => err));
-            return;
-        }
-    };
-    if let Err(err) = channel
-        .request_pty(
-            false,
-            "xterm-256color",
-            u32::from(cols),
-            u32::from(rows),
-            0,
-            0,
-            &[],
-        )
-        .await
-    {
-        finish(&events, tfn!("请求 PTY 失败：{err}", err => err));
-        return;
-    }
-    if let Err(err) = channel.request_shell(false).await {
-        finish(&events, tfn!("启动 shell 失败：{err}", err => err));
-        return;
-    }
-    // 独立任务持有 Handle：主循环只通过 channel 与远端交互，
-    // 因此可以在后台静默拉取远端历史，不干扰主 shell 的 PTY。
-    let (disconnect_tx, mut disconnect_rx) = oneshot::channel::<()>();
-    let history_events = events.clone();
-    let mut sftp_session: Option<SftpSession> = None;
-    tokio::spawn(async move {
-        // 保持跳板机会话句柄存活直至本次 SSH 会话结束。
-        let _hop_handles = hop_handles;
-        if fetch_remote_history {
-            let lines = session_commands::fetch_remote_history_cmd(&session).await;
-            let _ = history_events.send(SessionEvent::History(lines));
-        }
-        let forward = port_forward::ForwardRuntime::start(
+        let established = establish(
+            &final_host,
             &opts,
-            Arc::clone(&session),
-            &history_events,
-            &remote_table,
+            Arc::clone(&config),
+            &events,
+            &credentials,
+            rows,
+            cols,
+            fetch_remote_history,
+            Arc::clone(&remote_table),
         )
         .await;
-        loop {
-            tokio::select! {
-                _ = &mut disconnect_rx => break,
-                request = sftp_requests.recv() => {
-                    match request {
-                        Some(SftpRequest::List { path }) => {
-                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &history_events).await {
-                                super::sftp::list(sftp, &path, &history_events).await;
-                            }
-                        }
-                        Some(SftpRequest::Upload { paths, remote_dir }) => {
-                            if let Some(sftp) = ensure_sftp(&session, &mut sftp_session, &history_events).await {
-                                super::sftp::upload(
-                                    sftp,
-                                    SftpUploadRequest { paths, remote_dir },
-                                    &history_events,
-                                ).await;
-                            }
-                        }
-                        None => break,
-                    }
+        let ActiveConnection {
+            mut channel,
+            sftp_tx,
+            tmux_tx,
+            disconnect_tx,
+        } = match established {
+            Ok(conn) => conn,
+            Err(err) => {
+                if !auto_reconnect {
+                    finish(&events, err);
+                    return;
                 }
-                request = tmux_requests.recv() => {
-                    match request {
-                        Some(TmuxRequest::List) => {
-                            let result = session_commands::fetch_tmux_sessions(&session).await;
-                            let _ = history_events.send(SessionEvent::TmuxList(result));
-                        }
-                        Some(TmuxRequest::Rename { old, new }) => {
-                            let result = session_commands::rename_tmux_session(&session, &old, &new).await;
-                            let _ = history_events.send(SessionEvent::TmuxRename(result));
-                            let list = session_commands::fetch_tmux_sessions(&session).await;
-                            let _ = history_events.send(SessionEvent::TmuxList(list));
-                        }
-                        None => {}
-                    }
+                last_reason = err;
+                attempt += 1;
+                if attempt > MAX_RECONNECT_ATTEMPTS {
+                    finish(&events, tfn!("重连失败：{reason}", reason => last_reason));
+                    return;
                 }
+                continue;
             }
+        };
+        attempt = 0;
+        let _ = events.send(SessionEvent::Status(SessionStatus::Connected));
+        if reconnected {
+            let _ = events.send(SessionEvent::Output(
+                tr!("\r\n\x1b[32m[已重新连接]\x1b[0m\r\n")
+                    .as_bytes()
+                    .to_vec(),
+            ));
         }
-        forward.stop().await;
-        let _ = session
-            .disconnect(Disconnect::ByApplication, "", "English")
-            .await;
-    });
-
-    let _ = events.send(SessionEvent::Status(SessionStatus::Connected));
-
-    loop {
-        tokio::select! {
-            msg = control.recv() => {
-                match msg {
-                    Some(Control::Stdin(bytes)) => {
-                        if channel.data_bytes(bytes).await.is_err() {
-                            break;
+        let mut clean_exit = false;
+        let outcome = loop {
+            tokio::select! {
+                msg = control.recv() => {
+                    match msg {
+                        Some(Control::Stdin(bytes)) => {
+                            if channel.data_bytes(bytes).await.is_err() {
+                                break Err(tr!("连接已中断").to_string());
+                            }
                         }
+                        Some(Control::Resize { rows, cols }) => {
+                            let _ = channel.window_change(u32::from(cols), u32::from(rows), 0, 0).await;
+                        }
+                        Some(Control::Disconnect) | None => break Ok(()),
                     }
-                    Some(Control::Resize { rows, cols }) => {
-                        let _ = channel.window_change(u32::from(cols), u32::from(rows), 0, 0).await;
-                    }
-                    Some(Control::Disconnect) | None => break,
                 }
-            }
-            msg = channel.wait() => {
-                match msg {
-                    Some(ChannelMsg::Data { data }) => {
-                        let _ = events.send(SessionEvent::Output(data.to_vec()));
-                    }
-                    Some(ChannelMsg::ExtendedData { data, .. }) => {
-                        let _ = events.send(SessionEvent::Output(data.to_vec()));
-                    }
-                    Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) => break,
-                    Some(ChannelMsg::ExitStatus { exit_status }) => {
-                        if exit_status != 0 {
+                msg = channel.wait() => {
+                    match msg {
+                        Some(ChannelMsg::Data { data }) => {
+                            let _ = events.send(SessionEvent::Output(data.to_vec()));
+                        }
+                        Some(ChannelMsg::ExtendedData { data, .. }) => {
+                            let _ = events.send(SessionEvent::Output(data.to_vec()));
+                        }
+                        Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => {
+                            break Err(if clean_exit {
+                                tr!("会话结束").to_string()
+                            } else {
+                                tr!("连接已关闭").to_string()
+                            });
+                        }
+                        Some(ChannelMsg::ExitStatus { exit_status }) => {
+                            if exit_status == 0 {
+                                clean_exit = true;
+                            } else {
+                                let _ = events.send(SessionEvent::Output(format!(
+                                    "\r\n\x1b[90m[shell exited with code {exit_status}]\x1b[0m\r\n"
+                                ).into_bytes()));
+                            }
+                        }
+                        Some(ChannelMsg::ExitSignal { signal_name, .. }) => {
+                            clean_exit = true;
                             let _ = events.send(SessionEvent::Output(format!(
-                                "\r\n\x1b[90m[shell exited with code {exit_status}]\x1b[0m\r\n"
+                                "\r\n\x1b[90m[shell terminated by {signal_name:?}]\x1b[0m\r\n"
                             ).into_bytes()));
                         }
+                        _ => {}
                     }
-                    Some(ChannelMsg::ExitSignal { signal_name, .. }) => {
-                        let _ = events.send(SessionEvent::Output(format!(
-                            "\r\n\x1b[90m[shell terminated by {signal_name:?}]\x1b[0m\r\n"
-                        ).into_bytes()));
-                    }
-                    None => break,
-                    _ => {}
                 }
+                req = sftp_requests.recv() => {
+                    if let Some(req) = req {
+                        let _ = sftp_tx.send(req);
+                    }
+                }
+                req = tmux_requests.recv() => {
+                    if let Some(req) = req {
+                        let _ = tmux_tx.send(req);
+                    }
+                }
+            }
+        };
+        let _ = disconnect_tx.send(());
+        drop(sftp_tx);
+        drop(tmux_tx);
+        match outcome {
+            Ok(()) => {
+                finish(&events, tr!("会话结束").to_string());
+                return;
+            }
+            Err(reason) => {
+                if clean_exit || !auto_reconnect {
+                    finish(&events, reason);
+                    return;
+                }
+                last_reason = reason;
+                attempt += 1;
+                if attempt > MAX_RECONNECT_ATTEMPTS {
+                    finish(&events, tfn!("重连失败：{reason}", reason => last_reason));
+                    return;
+                }
+                reconnected = true;
             }
         }
     }
-
-    let _ = disconnect_tx.send(());
-    finish(&events, tr!("会话结束").to_string());
 }
 
 /// 懒加载并复用持久 SFTP 子系统会话。

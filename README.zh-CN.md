@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/version-0.5.0-blue" alt="版本 0.4.0" />
+  <img src="https://img.shields.io/badge/version-0.5.0-blue" alt="版本 0.5.0" />
   <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
@@ -28,8 +28,8 @@
 |---|---|
 | **纯 Rust 内置 SSH，零外部依赖** | 基于 `russh` + `termwiz` 与 `ring` 加密后端：`known_hosts` 校验、密码 / 私钥 / OpenSSH 证书 / ssh-agent / keyboard-interactive 认证、多跳跳板机（`-J`）、本地 / 远程 / 动态 SOCKS5 端口转发（`-L` / `-R` / `-D`）与常用 `-o` 选项全部在进程内完成。习惯系统 `ssh` 的话，随时可切回系统终端模式。 |
 | **真正好用的主机树** | 左侧可拖拽调整宽度，支持分组、收藏、最近连接、即时搜索、实时 TCP 延迟标记，以及一键导入 `~/.ssh/config`；鼠标与键盘都能选主机、直接连接。 |
-| **是终端，不是文本框** | ANSI 真彩色、2000 行滚动历史、拖选复制、`Ctrl` / `⌘` + 滚轮无极平滑缩放、多标签会话、命令历史幽灵提示（本机 shell 历史 + 远端历史），以及 tmux 会话切换与新建。 |
-| **SFTP 侧边文件面板** *(0.4.0 新增)* | 在终端旁直接浏览远端目录，支持面包屑与路径跳转、拖放上传文件与文件夹，并显示实时传输速度与预计剩余时间；随终端当前目录自动同步。 |
+| **是终端，不是文本框** | ANSI 真彩色、2000 行滚动历史、xterm 鼠标上报（`vim` / `tmux` 鼠标模式）、OSC 52 剪贴板写回、OSC 8 超链接点击、拖选复制、`Ctrl` / `⌘` + 滚轮无极平滑缩放、多标签会话、命令历史幽灵提示、tmux 会话切换，以及会话保活与意外断线自动重连。 |
+| **完整 SFTP 侧边文件管理器** | 在终端旁浏览远端目录并查看 POSIX 权限，支持文件与文件夹的上传 / 下载（含目录递归、断点续传、随时取消）、删除、重命名、新建目录，实时显示传输速度与预计剩余时间；随终端当前目录自动同步。 |
 | **细节完全可按喜好定制** | 跟随系统 / 浅色 / 深色外观，UI 与等宽字体可配，五种界面语言（简体中文 / 繁體中文 / English / 日本語 / 한국어），多份命名 JSON 配置，单实例启动还支持命令行直连主机。 |
 
 ## 界面预览
@@ -66,17 +66,17 @@
 
 ## 版本状况
 
-当前版本：**v0.4.0** · 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。发布流程由推入 `main` 的 Conventional Commits 自动驱动版本号与更新日志，每个版本的各平台安装包均附带校验文件 `SHA256SUMS.txt`。
+完整变更记录见 [CHANGELOG.md](CHANGELOG.md)，当前版本以上方徽章为准。发布流程由推入 `main` 的 Conventional Commits 自动驱动版本号与更新日志，每个版本的各平台安装包均附带校验文件 `SHA256SUMS.txt`。
 
 | 版本 | 亮点 |
 |---|---|
+| **0.5.0** | 内置 SSH 模式支持多跳跳板机（`-J`）、本地 / 远程 / SOCKS5 端口转发与额外 `-o` 参数 |
 | **0.4.0** | SFTP 重构为右侧文件管理器：拖放上传、实时传输速度与预计剩余时间 |
 | **0.3.3** | 清除英文界面中残留的硬编码中文 |
 | **0.3.2** | 敏感配置权限收紧（`0600` / `0700`）、会话与翻译表模块化并补齐端到端 SSH 测试、CI 供应链检查 |
 
 **当前能力边界（使用前需了解）：**
 
-- SFTP 面板目前支持远端目录浏览与**上传**（文件和文件夹），下载、重命名、删除尚未实现。
 - 两种连接模式均支持多跳跳板机（`-J`）、本地（`-L`）、远程（`-R`）与动态 SOCKS5（`-D`）端口转发，以及常用 `-o` 选项（`ServerAliveInterval`、`ServerAliveCountMax`、`ConnectTimeout`、`IdentityFile`、`ProxyJump`、`LocalForward`、`RemoteForward`、`DynamicForward`、`User`、`HostName`、`Port`）。内置模式对 `ProxyCommand`、X11 / Agent 转发、自定义 `UserKnownHostsFile`、`StrictHostKeyChecking=no` 等 OpenSSH 专有选项会明确报错，对 `-C` / `-v` 等无实质影响的选项给出提示，绝不静默忽略；需要完整 `ssh` 兼容性时请切换到系统终端模式。
 
 ## 安装
@@ -155,7 +155,8 @@ keyterm --version        # 显示版本
 
 - `known_hosts` 校验：支持哈希条目与通配符，首次连接展示 SHA256 指纹供确认。
 - 认证方式：密码、私钥（含加密私钥）、OpenSSH 证书、ssh-agent 与 keyboard-interactive（如二次验证）。
-- 多标签会话：ANSI 真彩色、2000 行滚动历史、拖选复制、OSC 7 工作目录跟踪、无极字号缩放，`Ctrl+R` 与 `Ctrl+A..Z` 快捷键透传。
+- 多标签会话：ANSI 真彩色、2000 行滚动历史、xterm 鼠标上报（`1000` / `1002` / `1003`，SGR / X10 / UTF-8 编码）、OSC 52 剪贴板写回与查询、OSC 8 超链接点击、焦点事件、OSC 7 工作目录跟踪、拖选复制（按住 `Shift` 可临时恢复选区）、无极字号缩放，`Ctrl+R` 与 `Ctrl+A..Z` 快捷键透传。
+- 可配置 SSH 保活（`ServerAliveInterval` / `ServerAliveCountMax`）与意外断线后的指数退避自动重连，重连后自动重建 SFTP、tmux 与端口转发通道。
 - 命令历史幽灵提示：读取本机 `bash` / `zsh` / `fish` 历史，并通过独立 SSH 通道静默获取远端历史。
 - 多跳 `ProxyJump` 通过每一跳的 `direct-tcpip` 隧道串接；`-L` / `-R` / `-D` 转发器随会话存活，并在终端输出实际监听地址。
 - 一键切换 / 按名称新建 tmux 会话、列表内重命名及快捷键速查。
@@ -164,12 +165,12 @@ keyterm --version        # 显示版本
 </details>
 
 <details>
-<summary>SFTP 侧边面板（0.4.0）</summary>
+<summary>SFTP 侧边面板</summary>
 
 - 每条 SSH 连接复用一个持久 SFTP 子系统会话；面板在终端右侧打开，随 `cd`（OSC 7）自动同步目录，也支持手动同步。
-- 远端路径输入、面包屑导航、上级 / 家目录快捷按钮，目录按类型与名称排序并显示大小、修改时间。
-- 从访达 / 资源管理器拖放本地文件或文件夹到面板即可上传，也可通过上传按钮或右键菜单触发；显示整体进度、实时速率与预计剩余时间。
-- 文件右键菜单可复制远端路径。
+- 远端路径输入、面包屑导航、上级 / 家目录快捷按钮，目录按类型与名称排序并显示大小、POSIX 权限（`-rw-r--r--`、`drwxr-xr-x`）与修改时间。
+- 文件与文件夹双向传输：从访达 / 资源管理器拖放本地项目到面板上传，或从工具栏 / 右键菜单下载远端文件与目录（递归收集）；两个方向均支持断点续传与随时取消，并显示整体进度、实时速率与预计剩余时间。
+- 删除（目录递归删除，带二次确认）、重命名、新建目录，以及文件右键菜单复制远端路径。
 
 </details>
 
@@ -206,7 +207,7 @@ keyterm --version        # 显示版本
 | [cpui](https://github.com/DEEIX-AI/cpui) | CPU 渲染即时模式原生 UI |
 | [russh](https://github.com/Eugeny/russh) | 纯 Rust SSH 客户端（`ring` 加密后端） |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI 转义解析与终端屏幕状态 |
-| [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP 子系统与文件上传 |
+| [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP 子系统与远端文件管理 |
 | [ssh2-config](https://github.com/messense/ssh2-config-rs) | OpenSSH config 解析 |
 | tokio | 异步网络与会话任务 |
 

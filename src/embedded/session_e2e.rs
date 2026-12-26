@@ -204,6 +204,7 @@ fn e2e_password_auth_shell_and_exec() {
             password: Some("s3cret".into()),
             passphrase: None,
         },
+        auto_reconnect: false,
     };
     let (session, runtime) = spawn(host, options);
     let (connected, output, history, disconnected) =
@@ -235,6 +236,227 @@ fn e2e_password_auth_shell_and_exec() {
         }
     }
     assert!(echoed.contains("ECHO:hello"), "missing echo: {echoed}");
+
+    let _ = session.control.send(Control::Disconnect);
+    drop(runtime);
+    let _ = stop_server.send(());
+    match original_home {
+        Some(value) => unsafe { std::env::set_var("HOME", value) },
+        None => unsafe { std::env::remove_var("HOME") },
+    }
+    match original_userprofile {
+        Some(value) => unsafe { std::env::set_var("USERPROFILE", value) },
+        None => unsafe { std::env::remove_var("USERPROFILE") },
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+// ---- 断线自动重连端到端测试 ----
+
+#[derive(Clone)]
+struct ReconnectServer {
+    connections: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl russh::server::Server for ReconnectServer {
+    type Handler = ReconnectHandler;
+
+    fn new_client(&mut self, _addr: Option<SocketAddr>) -> Self::Handler {
+        let serial = self
+            .connections
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        ReconnectHandler { serial }
+    }
+
+    fn handle_session_error(&mut self, _error: <Self::Handler as Handler>::Error) {}
+}
+
+struct ReconnectHandler {
+    serial: usize,
+}
+
+impl Handler for ReconnectHandler {
+    type Error = russh::Error;
+
+    async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        if user == "tester" && password == "s3cret" {
+            Ok(Auth::Accept)
+        } else {
+            Ok(Auth::reject())
+        }
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _channel: Channel<Msg>,
+        reply: ChannelOpenHandle,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn pty_request(
+        &mut self,
+        channel: ChannelId,
+        _term: &str,
+        _col_width: u32,
+        _row_height: u32,
+        _pix_width: u32,
+        _pix_height: u32,
+        _modes: &[(Pty, u32)],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        let _ = session.channel_success(channel);
+        Ok(())
+    }
+
+    async fn shell_request(
+        &mut self,
+        channel: ChannelId,
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        let _ = session.channel_success(channel);
+        let greeting = if self.serial == 0 {
+            b"FIRST-SESSION\r\n".to_vec()
+        } else {
+            b"SECOND-SESSION\r\n".to_vec()
+        };
+        session.data(channel, greeting)?;
+        Ok(())
+    }
+
+    async fn data(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if self.serial == 0 {
+            // 第一次会话在收到输入后意外断开，触发自动重连。
+            session.eof(channel)?;
+            session.close(channel)?;
+        } else {
+            let mut reply = b"RECONNECTED-ECHO:".to_vec();
+            reply.extend_from_slice(data);
+            session.data(channel, reply)?;
+        }
+        Ok(())
+    }
+}
+
+fn start_reconnect_server() -> (u16, tokio::sync::oneshot::Sender<()>) {
+    use std::sync::atomic::AtomicUsize;
+    let (port_tx, port_rx) = mpsc::channel();
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test server runtime");
+        rt.block_on(async move {
+            let mut config = russh::server::Config::default();
+            config.auth_rejection_time_initial = Some(Duration::ZERO);
+            config.keys =
+                vec![PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).expect("host key")];
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let port = listener.local_addr().expect("local addr").port();
+            let _ = port_tx.send(port);
+            let config = std::sync::Arc::new(config);
+            let mut handler = ReconnectServer {
+                connections: std::sync::Arc::new(AtomicUsize::new(0)),
+            };
+            let server = handler.run_on_socket(config, &listener);
+            let handle = server.handle();
+            tokio::spawn(async move {
+                let _ = (&mut stop_rx).await;
+                handle.shutdown("test finished".into());
+            });
+            let _ = server.await;
+        });
+    });
+    (
+        port_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("server port"),
+        stop_tx,
+    )
+}
+
+#[test]
+fn e2e_auto_reconnect_after_unexpected_drop() {
+    let home: PathBuf = std::env::temp_dir().join(format!("keyterm-reconnect-{}", new_id()));
+    std::fs::create_dir_all(&home).expect("temp home");
+    let original_home = std::env::var_os("HOME");
+    let original_userprofile = std::env::var_os("USERPROFILE");
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+    }
+    let (port, stop_server) = start_reconnect_server();
+    let host = Host {
+        id: "reconnect-e2e".into(),
+        name: "reconnect-test".into(),
+        host: "127.0.0.1".into(),
+        port,
+        user: "tester".into(),
+        ..Default::default()
+    };
+    let options = SessionOptions {
+        connect_timeout: 5,
+        rows: 24,
+        cols: 80,
+        history: HistoryStore::default(),
+        fetch_remote_history: false,
+        credentials: Credentials {
+            password: Some("s3cret".into()),
+            passphrase: None,
+        },
+        auto_reconnect: true,
+    };
+    let (session, runtime) = spawn(host, options);
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut output = Vec::new();
+    let mut saw_reconnecting = false;
+    let mut sent_after_drop = false;
+    while Instant::now() < deadline {
+        let Ok(event) = session.events.recv_timeout(deadline - Instant::now()) else {
+            break;
+        };
+        match event {
+            SessionEvent::Prompt(prompt) => match prompt.prompt {
+                AuthPrompt::HostKey { .. } => prompt.answer(vec!["trust".into()]),
+                AuthPrompt::Password { .. } => prompt.answer(vec!["s3cret".into()]),
+                AuthPrompt::KeyboardInteractive { .. } => prompt.answer(vec!["s3cret".into()]),
+            },
+            SessionEvent::Status(SessionStatus::Reconnecting { .. }) => {
+                saw_reconnecting = true;
+            }
+            SessionEvent::Status(SessionStatus::Disconnected(reason)) => {
+                panic!("unexpected final disconnect: {reason}");
+            }
+            SessionEvent::Output(bytes) => output.extend_from_slice(&bytes),
+            _ => {}
+        }
+        let text = String::from_utf8_lossy(&output);
+        if !sent_after_drop && text.contains("FIRST-SESSION") {
+            let _ = session.control.send(Control::Stdin(b"drop\r".to_vec()));
+            sent_after_drop = true;
+        }
+        if sent_after_drop && saw_reconnecting && text.contains("SECOND-SESSION") {
+            let _ = session.control.send(Control::Stdin(b"alive\r".to_vec()));
+        }
+        if text.contains("RECONNECTED-ECHO:alive") {
+            break;
+        }
+    }
+    let text = String::from_utf8_lossy(&output);
+    assert!(saw_reconnecting, "no reconnect status: {text}");
+    assert!(text.contains("SECOND-SESSION"), "no second session: {text}");
+    assert!(
+        text.contains("RECONNECTED-ECHO:alive"),
+        "no data after reconnect: {text}"
+    );
 
     let _ = session.control.send(Control::Disconnect);
     drop(runtime);

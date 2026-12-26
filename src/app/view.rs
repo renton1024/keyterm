@@ -11,8 +11,8 @@ use crate::ui::terminal_view::TerminalAction;
 use crate::ui::tmux_dialog::{TmuxAction, TmuxFormAction};
 use crate::ui::{
     self, ABOUT_DIALOG, Action, CREDENTIAL_DIALOG, DELETE_DIALOG, EDITOR_DIALOG, SETTINGS_DIALOG,
-    SFTP_FILES_DIALOG, SFTP_FOLDER_DIALOG, TMUX_CREATE_DIALOG, TMUX_KEYS_DIALOG,
-    TMUX_RENAME_DIALOG, TMUX_SESSIONS_DIALOG,
+    SFTP_DELETE_DIALOG, SFTP_DOWNLOAD_DIALOG, SFTP_FILES_DIALOG, SFTP_FOLDER_DIALOG,
+    TMUX_CREATE_DIALOG, TMUX_KEYS_DIALOG, TMUX_RENAME_DIALOG, TMUX_SESSIONS_DIALOG,
 };
 
 use super::{Launcher, Notice, NoticeKind};
@@ -30,6 +30,8 @@ impl Launcher {
             || ui.is_dialog_open(SETTINGS_DIALOG)
             || ui.is_dialog_open(SFTP_FILES_DIALOG)
             || ui.is_dialog_open(SFTP_FOLDER_DIALOG)
+            || ui.is_dialog_open(SFTP_DOWNLOAD_DIALOG)
+            || ui.is_dialog_open(SFTP_DELETE_DIALOG)
             || ui.is_dialog_open(TMUX_SESSIONS_DIALOG)
             || ui.is_dialog_open(TMUX_CREATE_DIALOG)
             || ui.is_dialog_open(TMUX_RENAME_DIALOG)
@@ -106,6 +108,26 @@ impl Launcher {
 
     /// 渲染主窗口与各对话框，并把用户意图交给 `dispatch`。
     pub(super) fn render(&mut self, ui: &mut Ui<'_>, toasts: &mut Vec<Notice>) {
+        // 消费 OSC 52 剪贴板写回与查询。
+        for session in self.sessions.sessions.iter_mut() {
+            for text in session.clipboard_writes.drain(..) {
+                ui.copy_text(&text);
+            }
+            while session.clipboard_queries > 0 {
+                session.clipboard_queries -= 1;
+                let encoded = ui
+                    .clipboard_text()
+                    .map(|text| {
+                        base64::Engine::encode(
+                            &base64::engine::general_purpose::STANDARD,
+                            text.as_bytes(),
+                        )
+                    })
+                    .unwrap_or_default();
+                session.send_input(format!("\x1b]52;c;{encoded}\x07").into_bytes());
+            }
+        }
+
         let dropped_files = ui.dropped_files().to_vec();
         let active_session_id = self.sessions.active().map(|s| s.id.clone());
         if self.sftp.open && active_session_id.as_deref() != self.sftp.session_id.as_deref() {
@@ -472,6 +494,10 @@ impl Launcher {
                 }
             }
             TerminalAction::OpenSftp => self.open_sftp_for_active(),
+            TerminalAction::OpenLink(uri) => match open_uri(&uri) {
+                Ok(()) => {}
+                Err(err) => toasts.push(Notice::danger(err)),
+            },
         }
     }
 
@@ -496,6 +522,31 @@ impl Launcher {
                     toasts.push(Notice::danger(tr!("请先在内嵌终端连接主机")));
                 }
             }
+            SftpPanelAction::Download { entries, local_dir } => {
+                if let Some(session) = self.sessions.active() {
+                    session.start_sftp_download(entries, local_dir);
+                }
+            }
+            SftpPanelAction::Delete(entries) => {
+                if let Some(session) = self.sessions.active() {
+                    session.start_sftp_delete(entries);
+                }
+            }
+            SftpPanelAction::Rename { from, to } => {
+                if let Some(session) = self.sessions.active() {
+                    session.start_sftp_rename(from, to);
+                }
+            }
+            SftpPanelAction::Mkdir { parent, name } => {
+                if let Some(session) = self.sessions.active() {
+                    session.start_sftp_mkdir(parent, name);
+                }
+            }
+            SftpPanelAction::Cancel => {
+                if let Some(session) = self.sessions.active() {
+                    session.cancel_sftp();
+                }
+            }
             SftpPanelAction::SyncCwd => {
                 self.sftp.sync_cwd_pending = true;
                 if let Some(session) = self.sessions.active_mut() {
@@ -509,4 +560,38 @@ impl Launcher {
             }
         }
     }
+}
+
+/// 打开终端 OSC 8 超链接；仅允许常见安全协议，避免执行任意本地命令。
+fn open_uri(uri: &str) -> Result<(), String> {
+    let lower = uri.trim().to_ascii_lowercase();
+    if !lower.starts_with("https://")
+        && !lower.starts_with("http://")
+        && !lower.starts_with("mailto:")
+    {
+        return Err(tr!("不支持的链接协议").into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(uri);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", uri]);
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(uri);
+        c
+    };
+    cmd.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| tfn!("打开链接失败：{err}", err => err))
 }

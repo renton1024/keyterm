@@ -487,6 +487,7 @@ fn e2e_jump_local_dynamic_and_remote_forwards() {
             password: Some("s3cret".into()),
             passphrase: None,
         },
+        auto_reconnect: false,
     };
     let (session, runtime) = spawn(host, options);
     let (connected, output, disconnected) =

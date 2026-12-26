@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn translates_and_falls_back() {
-        let prev = current();
+        let prev = super::CURRENT.load(Ordering::Relaxed);
         set(Language::En);
         assert_eq!(t("关闭"), "Close");
         assert_eq!(tf!("版本 {}", "0.3.1"), "Version 0.3.1");
@@ -227,8 +227,8 @@ mod tests {
             "Previous fingerprint: AA:BB"
         );
         assert_eq!(t("不存在的文案"), "不存在的文案");
-        set(Language::System);
-        let _ = prev;
+        // 精确恢复原子值，避免并行测试期间把全局语言改成系统语言（中文环境）。
+        super::CURRENT.store(prev, Ordering::Relaxed);
     }
 
     #[test]

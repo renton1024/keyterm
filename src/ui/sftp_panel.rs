@@ -1,17 +1,19 @@
-//! 右侧 SFTP 文件面板：浏览远端目录、拖放/选择本地文件上传、实时进度与速率。
+//! 右侧 SFTP 文件管理器：浏览远端目录、上传/下载（含拖拽、断点续传、取消）、
+//! 删除、重命名、新建目录、权限查看与实时进度/速率/ETA。
 
 use std::path::PathBuf;
 use std::time::Instant;
 
 use cpui::{FileDialog, IconName, Rect, TableColumn, Ui};
 
-use crate::embedded::sftp::{RemoteEntry, SftpEvent};
+use crate::embedded::sftp::{RemoteEntry, SftpEvent, TransferKind};
 
-use super::{SFTP_FILES_DIALOG, SFTP_FOLDER_DIALOG};
+use super::{SFTP_DELETE_DIALOG, SFTP_DOWNLOAD_DIALOG, SFTP_FILES_DIALOG, SFTP_FOLDER_DIALOG};
 
-/// 一次上传的实时状态。
+/// 一次传输的实时状态。
 #[derive(Debug, Clone)]
 pub struct TransferState {
+    pub kind: TransferKind,
     pub file: String,
     pub done_bytes: u64,
     pub total_bytes: u64,
@@ -22,11 +24,18 @@ pub struct TransferState {
     pub started: Instant,
 }
 
-/// 最近一次传输的结果提示。
+/// 最近一次操作的结果提示。
 #[derive(Debug, Clone)]
 pub struct TransferResult {
     pub ok: bool,
     pub message: String,
+}
+
+/// 内联的名称输入（新建目录 / 重命名）。
+#[derive(Debug, Clone)]
+pub enum SftpInput {
+    Mkdir,
+    Rename { from: String },
 }
 
 #[derive(Default)]
@@ -41,8 +50,16 @@ pub struct SftpPanelState {
     pub entries: Vec<RemoteEntry>,
     pub loading: bool,
     pub error: Option<String>,
+    pub selected: Option<usize>,
     pub transfer: Option<TransferState>,
     pub last_result: Option<TransferResult>,
+    /// 新建目录 / 重命名内联输入。
+    pub pending_input: Option<SftpInput>,
+    pub input_text: String,
+    /// 等待确认删除的远端条目。
+    pub pending_delete: Option<Vec<RemoteEntry>>,
+    /// 等待选择本地下载目录的远端条目。
+    pub pending_download: Vec<RemoteEntry>,
     /// 右侧面板宽度，可拖拽分隔条调整。
     pub width: f32,
     /// 上一帧面板矩形，用于判定系统文件拖放是否落在本面板内。
@@ -66,8 +83,13 @@ impl SftpPanelState {
         self.entries.clear();
         self.loading = true;
         self.error = None;
+        self.selected = None;
         self.transfer = None;
         self.last_result = None;
+        self.pending_input = None;
+        self.input_text.clear();
+        self.pending_delete = None;
+        self.pending_download.clear();
         self.sync_cwd_pending = cwd.is_none();
         if self.width <= 0.0 {
             self.width = Self::default_width();
@@ -81,8 +103,13 @@ impl SftpPanelState {
         self.entries.clear();
         self.requested_dir = None;
         self.error = None;
+        self.selected = None;
         self.transfer = None;
         self.last_result = None;
+        self.pending_input = None;
+        self.input_text.clear();
+        self.pending_delete = None;
+        self.pending_download.clear();
         self.loading = false;
         self.sync_cwd_pending = false;
     }
@@ -98,8 +125,14 @@ impl SftpPanelState {
         self.entries.clear();
         self.loading = true;
         self.error = None;
+        self.selected = None;
+        self.pending_input = None;
         self.last_result = None;
         self.sync_cwd_pending = false;
+    }
+
+    fn selected_entry(&self) -> Option<&RemoteEntry> {
+        self.selected.and_then(|i| self.entries.get(i))
     }
 
     /// 消费后台 SFTP 事件，返回是否需要刷新当前目录列表。
@@ -122,11 +155,13 @@ impl SftpPanelState {
                     self.loading = false;
                     self.entries = entries;
                     self.error = error;
+                    self.selected = None;
                 }
                 false
             }
-            SftpEvent::Started { files, bytes } => {
+            SftpEvent::Started { kind, files, bytes } => {
                 self.transfer = Some(TransferState {
+                    kind,
                     file: String::new(),
                     done_bytes: 0,
                     total_bytes: bytes,
@@ -140,6 +175,7 @@ impl SftpPanelState {
                 false
             }
             SftpEvent::Progress {
+                kind,
                 file,
                 done_bytes,
                 total_bytes,
@@ -149,6 +185,7 @@ impl SftpPanelState {
                 eta_secs,
             } => {
                 if let Some(transfer) = &mut self.transfer {
+                    transfer.kind = kind;
                     transfer.file = file;
                     transfer.done_bytes = done_bytes;
                     transfer.total_bytes = total_bytes;
@@ -160,6 +197,7 @@ impl SftpPanelState {
                 false
             }
             SftpEvent::Finished {
+                kind,
                 files,
                 bytes,
                 elapsed_secs,
@@ -168,17 +206,36 @@ impl SftpPanelState {
                 self.last_result = Some(TransferResult {
                     ok: true,
                     message: tfn!(
-                        "上传完成：{files} 个文件 · {} · 平均 {} · 用时 {}s",
-                        files => files ; format_size(bytes), format_speed(avg_speed_bps), format!("{elapsed_secs:.1}")
+                        "{label}完成：{files} 个文件 · {} · 平均 {} · 用时 {}s",
+                        label => kind.label(), files => files ;
+                        format_size(bytes), format_speed(avg_speed_bps), format!("{elapsed_secs:.1}")
                     ),
                 });
                 self.transfer = None;
                 true
             }
+            SftpEvent::Cancelled { kind, files, bytes } => {
+                self.last_result = Some(TransferResult {
+                    ok: true,
+                    message: tfn!(
+                        "已取消{}：{files} 个文件 · {}（已传部分保留，可续传）",
+                        label => kind.label(), files => files ; format_size(bytes)
+                    ),
+                });
+                self.transfer = None;
+                true
+            }
+            SftpEvent::ActionDone(msg) => {
+                self.last_result = Some(TransferResult {
+                    ok: true,
+                    message: msg,
+                });
+                true
+            }
             SftpEvent::Failed(err) => {
                 self.last_result = Some(TransferResult {
                     ok: false,
-                    message: tfn!("上传失败：{err}", err => err),
+                    message: tfn!("操作失败：{err}", err => err),
                 });
                 self.transfer = None;
                 true
@@ -203,6 +260,20 @@ pub enum SftpPanelAction {
         paths: Vec<PathBuf>,
         remote_dir: String,
     },
+    Download {
+        entries: Vec<RemoteEntry>,
+        local_dir: PathBuf,
+    },
+    Delete(Vec<RemoteEntry>),
+    Rename {
+        from: String,
+        to: String,
+    },
+    Mkdir {
+        parent: String,
+        name: String,
+    },
+    Cancel,
     SyncCwd,
     CopyText(String),
 }
@@ -217,22 +288,21 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
         && ui
             .pointer()
             .is_some_and(|p| state.contains_pointer(p, ui.window_size()));
-    let upload_disabled = state.transfer.is_some();
+    let busy = state.transfer.is_some();
     let upload_dir = state.current_dir.clone();
+    let pointer_in_panel = ui
+        .pointer()
+        .is_some_and(|p| state.contains_pointer(p, ui.window_size()));
 
     // 处理从 Finder / 资源管理器拖入的文件与文件夹。
-    if !dropped.is_empty()
-        && !upload_disabled
-        && ui
-            .pointer()
-            .is_some_and(|p| state.contains_pointer(p, ui.window_size()))
-    {
+    if !dropped.is_empty() && !busy && pointer_in_panel {
         action = SftpPanelAction::Upload {
             paths: dropped.to_vec(),
             remote_dir: upload_dir.clone(),
         };
     }
     let mut enqueue: Vec<PathBuf> = Vec::new();
+    let mut download_targets: Vec<RemoteEntry> = Vec::new();
 
     let response = ui.column().w_fill().h_fill().children_with_response(|ui| {
         // 顶部标题栏
@@ -321,7 +391,157 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
 
         ui.separator();
 
-        // 拖放区与本地选择按钮
+        // 文件操作工具栏
+        ui.row()
+            .w_fill()
+            .items_center()
+            .gap(4)
+            .px(10)
+            .py(6)
+            .children(|ui| {
+                if ui
+                    .button(tr!("上传"))
+                    .icon(IconName::Upload)
+                    .ghost()
+                    .disabled(busy)
+                    .tooltip(tr!("选择本地文件上传到当前目录"))
+                    .clicked()
+                {
+                    ui.show_file_dialog(
+                        SFTP_FILES_DIALOG,
+                        FileDialog::open_files().title(tr!("选择要上传的文件")),
+                    );
+                }
+                if ui
+                    .button("")
+                    .icon(IconName::Folder)
+                    .icon_only()
+                    .ghost()
+                    .disabled(busy)
+                    .tooltip(tr!("上传整个文件夹（含子目录）"))
+                    .clicked()
+                {
+                    ui.show_file_dialog(
+                        SFTP_FOLDER_DIALOG,
+                        FileDialog::open_folder().title(tr!("选择要上传的文件夹（含子目录）")),
+                    );
+                }
+                if ui
+                    .button(tr!("下载"))
+                    .icon(IconName::Download)
+                    .ghost()
+                    .disabled(busy || state.selected.is_none())
+                    .tooltip(tr!("下载选中的文件或目录到本地"))
+                    .clicked()
+                    && let Some(entry) = state.selected_entry()
+                {
+                    download_targets.push(entry.clone());
+                    state.pending_download = download_targets.clone();
+                    ui.show_file_dialog(
+                        SFTP_DOWNLOAD_DIALOG,
+                        FileDialog::open_folder().title(tr!("选择下载保存目录")),
+                    );
+                }
+                ui.spacer();
+                if ui
+                    .button("")
+                    .icon(IconName::Plus)
+                    .icon_only()
+                    .ghost()
+                    .disabled(busy)
+                    .tooltip(tr!("新建目录"))
+                    .clicked()
+                {
+                    state.pending_input = Some(SftpInput::Mkdir);
+                    state.input_text.clear();
+                }
+                if ui
+                    .button("")
+                    .icon(IconName::Edit)
+                    .icon_only()
+                    .ghost()
+                    .disabled(busy || state.selected.is_none())
+                    .tooltip(tr!("重命名选中项"))
+                    .clicked()
+                    && let Some((path, name)) = state
+                        .selected_entry()
+                        .map(|e| (e.path.clone(), e.name.clone()))
+                {
+                    state.pending_input = Some(SftpInput::Rename { from: path });
+                    state.input_text = name;
+                }
+                if ui
+                    .button("")
+                    .icon(IconName::Trash)
+                    .icon_only()
+                    .ghost()
+                    .disabled(busy || state.selected.is_none())
+                    .tooltip(tr!("删除选中项"))
+                    .clicked()
+                    && let Some(entry) = state.selected_entry()
+                {
+                    state.pending_delete = Some(vec![entry.clone()]);
+                }
+                if busy
+                    && ui
+                        .button(tr!("取消"))
+                        .ghost()
+                        .tooltip(tr!("取消当前传输，已传部分可续传"))
+                        .clicked()
+                {
+                    action = SftpPanelAction::Cancel;
+                }
+            });
+
+        // 新建目录 / 重命名内联输入
+        if let Some(input) = state.pending_input.clone() {
+            let label = match input {
+                SftpInput::Mkdir => tr!("新目录名"),
+                SftpInput::Rename { .. } => tr!("新名称"),
+            };
+            ui.row()
+                .w_fill()
+                .items_center()
+                .gap(6)
+                .px(10)
+                .py(4)
+                .children(|ui| {
+                    ui.text(label).text_sm().muted();
+                    let submitted = ui
+                        .text_input(&mut state.input_text)
+                        .w_fill()
+                        .placeholder(tr!("输入名称并按回车"))
+                        .submitted();
+                    if submitted && !state.input_text.trim().is_empty() {
+                        let name = state.input_text.trim().to_string();
+                        match input {
+                            SftpInput::Mkdir => {
+                                action = SftpPanelAction::Mkdir {
+                                    parent: state.current_dir.clone(),
+                                    name,
+                                };
+                            }
+                            SftpInput::Rename { from } => {
+                                action = SftpPanelAction::Rename { from, to: name };
+                            }
+                        }
+                        state.pending_input = None;
+                        state.input_text.clear();
+                    }
+                    if ui
+                        .button("")
+                        .icon(IconName::Close)
+                        .icon_only()
+                        .ghost()
+                        .clicked()
+                    {
+                        state.pending_input = None;
+                        state.input_text.clear();
+                    }
+                });
+        }
+
+        // 拖放上传区
         let zone_bg = if hover_files {
             t.accent.mix(t.surface, 0.82)
         } else {
@@ -330,38 +550,22 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
         ui.column()
             .w_fill()
             .px(10)
-            .py(8)
-            .gap(6)
+            .py(6)
+            .gap(4)
             .rounded(10)
             .bg(zone_bg)
             .bordered()
             .children(|ui| {
                 ui.row().w_fill().items_center().gap(6).children(|ui| {
-                    if ui
-                        .button(tr!("选择文件"))
-                        .icon(IconName::File)
-                        .ghost()
-                        .disabled(upload_disabled)
-                        .clicked()
-                    {
-                        ui.show_file_dialog(
-                            SFTP_FILES_DIALOG,
-                            FileDialog::open_files().title(tr!("选择要上传的文件")),
-                        );
-                    }
-                    if ui
-                        .button(tr!("选择文件夹"))
-                        .icon(IconName::Folder)
-                        .ghost()
-                        .disabled(upload_disabled)
-                        .clicked()
-                    {
-                        ui.show_file_dialog(
-                            SFTP_FOLDER_DIALOG,
-                            FileDialog::open_folder().title(tr!("选择要上传的文件夹（含子目录）")),
-                        );
-                    }
-                    ui.spacer();
+                    ui.text(if hover_files {
+                        tr!("松开即可上传到当前目录")
+                    } else {
+                        tr!("拖拽本地文件或文件夹到此处上传")
+                    })
+                    .text_sm()
+                    .muted()
+                    .truncate()
+                    .w_fill();
                     if let Some(transfer) = &state.transfer {
                         ui.text(tf!("{}/{} 文件", transfer.files_done, transfer.files_total))
                             .text_sm()
@@ -370,27 +574,21 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
                         ui.text(tf!("{} 项", state.entries.len())).text_sm().muted();
                     }
                 });
-                ui.text(if hover_files {
-                    tr!("松开即可上传到当前目录")
-                } else {
-                    tr!("拖拽文件或文件夹到此处上传")
-                })
-                .text_sm()
-                .muted()
-                .truncate();
             });
 
         if let Some(err) = &state.error {
             ui.text(err).text_sm().text_color(t.danger).truncate();
         }
 
-        // 远端目录列表
+        // 远端目录列表（名称 / 大小 / 权限 / 修改时间）
         let columns = [
             TableColumn::new(tr!("名称")).w_fill(),
-            TableColumn::new(tr!("大小")).w(72),
-            TableColumn::new(tr!("修改时间")).w(104),
+            TableColumn::new(tr!("大小")).w(62),
+            TableColumn::new(tr!("权限")).w(74),
+            TableColumn::new(tr!("修改时间")).w(88),
         ];
-        let selected_row = if state.loading {
+        let mut table_resp = None;
+        let activated = if state.loading {
             ui.text(tr!("正在读取远端目录…")).text_sm().muted();
             None
         } else if state.entries.is_empty() {
@@ -399,10 +597,13 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
                 .description(tr!("可将本地文件或文件夹拖入上方区域上传"));
             None
         } else {
-            ui.table(&columns, state.entries.len())
+            let resp = ui
+                .table(&columns, state.entries.len())
                 .h_fill()
+                .selected(&mut state.selected)
                 .show(|row, i| {
                     let entry = &state.entries[i];
+                    let perm = format_permissions(entry);
                     row.cell(|ui| {
                         ui.row().w_fill().items_center().gap(6).children(|ui| {
                             ui.icon(if entry.is_dir {
@@ -418,7 +619,10 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
                             } else {
                                 t.muted_foreground
                             });
-                            ui.text(&entry.name).truncate().w_fill();
+                            ui.text(&entry.name)
+                                .truncate()
+                                .w_fill()
+                                .tooltip(perm.clone());
                         });
                     });
                     row.text(if entry.is_dir {
@@ -428,6 +632,7 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
                     })
                     .text_sm()
                     .muted();
+                    row.text(perm).text_sm().muted().mono();
                     row.text(
                         entry
                             .modified
@@ -436,10 +641,52 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
                     )
                     .text_sm()
                     .muted();
-                })
-                .activated()
+                });
+            let activated = resp.activated();
+            table_resp = Some(resp);
+            activated
         };
-        if let Some(index) = selected_row
+
+        // 右键菜单：下载 / 重命名 / 删除 / 复制路径
+        if let Some(resp) = table_resp.as_ref()
+            && let Some(entry) = state.selected_entry().cloned()
+        {
+            ui.context_menu(&resp.response()).children(|ui| {
+                if ui.menu_item(tr!("下载")).icon(IconName::Download).clicked() && !busy {
+                    download_targets.push(entry.clone());
+                    state.pending_download = download_targets.clone();
+                    ui.show_file_dialog(
+                        SFTP_DOWNLOAD_DIALOG,
+                        FileDialog::open_folder().title(tr!("选择下载保存目录")),
+                    );
+                }
+                if ui.menu_item(tr!("重命名")).icon(IconName::Edit).clicked() && !busy {
+                    state.pending_input = Some(SftpInput::Rename {
+                        from: entry.path.clone(),
+                    });
+                    state.input_text = entry.name.clone();
+                }
+                if ui
+                    .menu_item(tr!("复制远端路径"))
+                    .icon(IconName::Copy)
+                    .clicked()
+                {
+                    action = SftpPanelAction::CopyText(entry.path.clone());
+                }
+                ui.menu_separator();
+                if ui
+                    .menu_item(tr!("删除"))
+                    .icon(IconName::Trash)
+                    .danger()
+                    .clicked()
+                    && !busy
+                {
+                    state.pending_delete = Some(vec![entry.clone()]);
+                }
+            });
+        }
+
+        if let Some(index) = activated
             && let Some(entry) = state.entries.get(index)
         {
             if entry.is_dir {
@@ -450,7 +697,7 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
             }
         }
 
-        // 底部传输进度与速度
+        // 底部传输进度、实时速率与 ETA
         ui.separator();
         ui.column().w_fill().gap(6).px(12).py(10).children(|ui| {
             if let Some(transfer) = &state.transfer {
@@ -461,7 +708,8 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
                 };
                 let percent = (fraction * 100.0).round().min(100.0) as u32;
                 ui.row().w_fill().items_center().gap(8).children(|ui| {
-                    ui.text(tr!("正在上传")).font_medium();
+                    ui.text(tfn!("正在{label}", label => transfer.kind.label()))
+                        .font_medium();
                     ui.spacer();
                     ui.text(format!("{}%", percent))
                         .font_semibold()
@@ -530,17 +778,47 @@ pub fn show(ui: &mut Ui<'_>, state: &mut SftpPanelState, dropped: &[PathBuf]) ->
     });
     state.panel_rect = response.1.rect();
 
+    // 删除确认对话框
+    if let Some(targets) = state.pending_delete.clone() {
+        let title = if targets.len() == 1 {
+            tf!("删除「{}」？", targets[0].name)
+        } else {
+            tf!("删除选中的 {} 项？", targets.len())
+        };
+        let description = tr!("目录将连同全部子内容一并删除，且无法撤销。");
+        if ui
+            .alert_dialog(SFTP_DELETE_DIALOG, title)
+            .description(description)
+            .confirm(tr!("删除"))
+            .danger()
+            .confirmed()
+        {
+            action = SftpPanelAction::Delete(targets);
+            state.pending_delete = None;
+        }
+    }
+
     if let Some(paths) = ui.file_dialog_result(SFTP_FILES_DIALOG) {
         enqueue.extend(paths.iter().cloned());
     }
     if let Some(paths) = ui.file_dialog_result(SFTP_FOLDER_DIALOG) {
         enqueue.extend(paths.iter().cloned());
     }
-    if !enqueue.is_empty() && !upload_disabled && matches!(action, SftpPanelAction::None) {
+    if !enqueue.is_empty() && !busy && matches!(action, SftpPanelAction::None) {
         action = SftpPanelAction::Upload {
             paths: enqueue,
             remote_dir: upload_dir,
         };
+    }
+    if let Some(paths) = ui.file_dialog_result(SFTP_DOWNLOAD_DIALOG) {
+        let target_dir = paths.first().cloned();
+        let targets = std::mem::take(&mut state.pending_download);
+        if let (Some(local_dir), Some(_)) = (target_dir, (!targets.is_empty()).then_some(())) {
+            action = SftpPanelAction::Download {
+                entries: targets,
+                local_dir,
+            };
+        }
     }
 
     action
@@ -592,6 +870,29 @@ fn parent_dir(path: &str) -> Option<String> {
         Some((_, _)) => Some("/".into()),
         None => Some(".".into()),
     }
+}
+
+/// 将 SFTP 权限位格式化为 `-rw-r--r--` / `drwxr-xr-x` 形式。
+pub fn format_permissions(entry: &RemoteEntry) -> String {
+    let mut out = String::with_capacity(10);
+    out.push(if entry.is_symlink {
+        'l'
+    } else if entry.is_dir {
+        'd'
+    } else {
+        '-'
+    });
+    if let Some(mode) = entry.permissions {
+        for shift in [6, 3, 0] {
+            let bits = (mode >> shift) & 0o7;
+            out.push(if bits & 0o4 != 0 { 'r' } else { '-' });
+            out.push(if bits & 0o2 != 0 { 'w' } else { '-' });
+            out.push(if bits & 0o1 != 0 { 'x' } else { '-' });
+        }
+    } else {
+        out.push_str("?????????");
+    }
+    out
 }
 
 pub fn format_size(bytes: u64) -> String {
@@ -682,6 +983,36 @@ mod tests {
     }
 
     #[test]
+    fn formats_unix_permissions() {
+        let file = RemoteEntry {
+            name: "a.txt".into(),
+            path: "/a.txt".into(),
+            is_dir: false,
+            is_symlink: false,
+            size: 1,
+            modified: None,
+            permissions: Some(0o644),
+        };
+        assert_eq!(format_permissions(&file), "-rw-r--r--");
+        let dir = RemoteEntry {
+            name: "docs".into(),
+            path: "/docs".into(),
+            is_dir: true,
+            is_symlink: false,
+            size: 0,
+            modified: None,
+            permissions: Some(0o755),
+        };
+        assert_eq!(format_permissions(&dir), "drwxr-xr-x");
+        let link = RemoteEntry {
+            is_symlink: true,
+            permissions: None,
+            ..dir
+        };
+        assert_eq!(format_permissions(&link), "l?????????");
+    }
+
+    #[test]
     fn navigates_parent_and_updates_listing() {
         assert_eq!(parent_dir("/home/user/docs"), Some("/home/user".into()));
         assert_eq!(parent_dir("/home"), Some("/".into()));
@@ -701,6 +1032,7 @@ mod tests {
                     is_symlink: false,
                     size: 0,
                     modified: None,
+                    permissions: Some(0o755),
                 }],
                 error: None,
             },
@@ -711,6 +1043,7 @@ mod tests {
         assert!(!state.loading);
         assert!(state.apply_event(
             SftpEvent::Finished {
+                kind: TransferKind::Upload,
                 files: 1,
                 bytes: 10,
                 elapsed_secs: 1.0,
@@ -719,6 +1052,7 @@ mod tests {
             "s1"
         ));
         assert!(state.last_result.as_ref().is_some_and(|r| r.ok));
+        assert!(state.apply_event(SftpEvent::ActionDone("已删除 1 项".into()), "s1"));
         state.close();
         assert!(!state.open);
     }
