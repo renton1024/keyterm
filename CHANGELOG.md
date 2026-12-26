@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.8.1] - 2026-12-26
+
+### Fixed
+
+- **ci**: move TreeKey before test module and pin libc for xattr
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
