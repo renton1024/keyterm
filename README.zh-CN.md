@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/版本-0.3.1-blue" alt="版本 0.3.1" />
+  <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="版本 0.4.0" />
   <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
@@ -20,14 +20,24 @@
 
 ---
 
-Keyterm 把 SSH 登录信息集中管理，双击主机即可连接。默认使用内置 SSH 客户端（`russh` + `termwiz`），无需系统安装 `ssh`；也可以随时切换回系统自带终端。支持 macOS / Windows / Linux。
+把所有 SSH 主机集中管理，双击即连，用内置纯 Rust SSH 客户端打开一个真正的终端。不依赖系统 `ssh`、不用 Electron、不跑后台守护进程——macOS / Windows / Linux 上一个轻快的原生窗口。
+
+## 为什么选 Keyterm
+
+| | |
+|---|---|
+| **纯 Rust 内置 SSH，零外部依赖** | 基于 `russh` + `termwiz` 与 `ring` 加密后端：`known_hosts` 校验、密码 / 私钥 / OpenSSH 证书 / ssh-agent / keyboard-interactive 认证全部在进程内完成。习惯系统 `ssh` 的话，随时可切回系统终端模式。 |
+| **真正好用的主机树** | 左侧可拖拽调整宽度，支持分组、收藏、最近连接、即时搜索、实时 TCP 延迟标记，以及一键导入 `~/.ssh/config`；鼠标与键盘都能选主机、直接连接。 |
+| **是终端，不是文本框** | ANSI 真彩色、2000 行滚动历史、拖选复制、`Ctrl` / `⌘` + 滚轮无极平滑缩放、多标签会话、命令历史幽灵提示（本机 shell 历史 + 远端历史），以及 tmux 会话切换与新建。 |
+| **SFTP 侧边文件面板** *(0.4.0 新增)* | 在终端旁直接浏览远端目录，支持面包屑与路径跳转、拖放上传文件与文件夹，并显示实时传输速度与预计剩余时间；随终端当前目录自动同步。 |
+| **细节完全可按喜好定制** | 跟随系统 / 浅色 / 深色外观，UI 与等宽字体可配，五种界面语言（简体中文 / 繁體中文 / English / 日本語 / 한국어），多份命名 JSON 配置，单实例启动还支持命令行直连主机。 |
 
 ## 界面预览
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/01-hosts.png" width="960" alt="Keyterm 主机树与总览" />
 </p>
-<p align="center"><sub>左侧可伸缩主机树：分组、收藏、最近连接与实时延迟</sub></p>
+<p align="center"><sub>可伸缩主机树：分组、收藏、最近连接与实时延迟</sub></p>
 
 <table>
   <tr>
@@ -47,28 +57,39 @@ Keyterm 把 SSH 登录信息集中管理，双击主机即可连接。默认使�
     </td>
     <td width="50%" align="center">
       <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/05-settings.png" width="100%" alt="设置界面" />
-      <br /><sub>连接设置：连接模式、历史提示与快捷键速查</sub>
+      <br /><sub>设置：连接模式、历史提示与快捷键速查</sub>
     </td>
   </tr>
 </table>
 
 <sub>以上截图来自连接本地演示 SSH 服务器时的真实界面，主机名、地址与输出内容仅作演示。</sub>
 
-## 核心特性
+## 版本状况
 
-| | |
+当前版本：**v0.4.0** · 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。发布流程由推入 `main` 的 Conventional Commits 自动驱动版本号与更新日志，每个版本的各平台安装包均附带校验文件 `SHA256SUMS.txt`。
+
+| 版本 | 亮点 |
 |---|---|
-| **主机管理** | 完整增删改查、分组、收藏、最近连接、即时搜索、TCP 延迟实时探测、OpenSSH `~/.ssh/config` 导入 |
-| **内置 SSH 客户端** | 纯 Rust（`russh` + `termwiz`）：`known_hosts` 校验（哈希、通配符、SHA256 指纹确认）、密码 / 私钥 / 证书 / ssh-agent / keyboard-interactive 认证、多标签会话 |
-| **系统终端模式** | 可切换 macOS Terminal.app / iTerm2、Windows cmd / PowerShell 或 Linux 终端模拟器 |
-| **现代终端体验** | ANSI 真彩色、2000 行滚动历史、拖选复制、Ctrl/⌘ + 滚轮无极平滑缩放、Ctrl+R 与 Ctrl+A..Z 等快捷键透传、登录成功后自动聚焦并滚到底部 |
-| **效率工具** | 本机与远端命令历史提示（幽灵候选）、SFTP 上传文件/文件夹、一键切换 / 新建 tmux 会话与快捷键速查 |
-| **个性化** | 系统 / 浅色 / 深色外观，UI 与等宽字体可配，五种界面语言（简体中文 / 繁體中文 / English / 日本語 / 한국어），多份 JSON 配置切换 |
-| **单实例** | 重复启动自动唤起已有窗口，支持命令行直接连接指定主机 |
+| **0.4.0** | SFTP 重构为右侧文件管理器：拖放上传、实时传输速度与预计剩余时间 |
+| **0.3.3** | 清除英文界面中残留的硬编码中文 |
+| **0.3.2** | 敏感配置权限收紧（`0600` / `0700`）、会话与翻译表模块化并补齐端到端 SSH 测试、CI 供应链检查 |
+
+**当前能力边界（使用前需了解）：**
+
+- SFTP 面板目前支持远端目录浏览与**上传**（文件和文件夹），下载、重命名、删除尚未实现。
+- 主机配置中的跳板机（`-J`）、端口转发与额外 ssh 参数仅在**系统终端模式**生效；内置 SSH 客户端暂不支持建立跳板隧道或解析额外参数。
 
 ## 安装
 
-可从 [GitHub Releases](https://github.com/renton1024/keyterm/releases) 下载预构建包（macOS `.dmg` / `.zip`、Windows `.zip`、Linux `.tar.gz`，附 `SHA256SUMS.txt`），或使用 Rust 1.85+（edition 2024）从源码构建：
+从 [GitHub Releases](https://github.com/renton1024/keyterm/releases) 下载预构建包：
+
+| 平台 | 安装包 |
+|---|---|
+| macOS（Apple Silicon） | `.dmg` / `.zip`，内含 `keyterm.app` |
+| Windows（x86_64） | `.zip`，内含 `keyterm.exe` |
+| Linux（x86_64） | `.tar.gz`，内含 `keyterm` |
+
+或使用 Rust 1.85+（edition 2024）从源码构建：
 
 ```bash
 git clone https://github.com/renton1024/keyterm.git
@@ -86,19 +107,9 @@ cargo build --release
 
 该脚本编译 release 版本并生成 `dist/keyterm.app`（含应用图标与版本信息），随后在访达中定位到该包但不会自动启动程序；将 `.app` 拖入「应用程序」即可安装。
 
-### 在 GitHub 上发布新版本
+### 发布新版本
 
-在 GitHub 网页打开 **Actions → Release → Run workflow**，按需填写版本标签（留空则使用 `v<Cargo.toml 版本号>`）与草稿/预发布选项并运行。工作流会构建三平台二进制包，并基于 `CHANGELOG.md` 自动生成更新说明发布 Release。推送 `v*` 标签也会自动触发同一流程。`scripts/bump_version.py <X.Y.Z>` 可同步更新各处版本号。
-
-开发调试：
-
-```bash
-cargo run
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-python3 -m unittest discover -s scripts
-```
+推送 `v*` 标签，或在 GitHub 打开 **Actions → Release → Run workflow**（`tag` 留空则使用 `v<Cargo.toml 版本号>`，可选草稿 / 预发布 / 覆盖已有 Release）。推送到 `main` 时，`scripts/auto_bump.py` 会根据提交信息自动确定下一版本、更新 `CHANGELOG.md` 与 README 徽章并打标签；手动同步版本号可用 `scripts/bump_version.py <X.Y.Z>`。
 
 ## 用法
 
@@ -110,25 +121,68 @@ keyterm --help           # 显示帮助
 keyterm --version        # 显示版本
 ```
 
-### 窗口快捷键
+### 快捷键
 
 | 快捷键 | 功能 |
 |---|---|
-| `⌘N` | 新增主机 |
-| `⌘F` | 搜索主机 |
-| `⌘E` | 编辑主机 |
-| `⌘C` | 复制 SSH 命令 / 终端选中文本 |
-| `⌘R` | 刷新连接延迟 |
-| `⌘⌫` | 删除主机 |
-| `⌘,` | 打开设置 |
+| `⌘N` / `⌘E` / `⌘⌫` | 新增 / 编辑 / 删除主机 |
+| `⌘F` / `⌘R` | 搜索主机 / 刷新连接延迟 |
+| `⌘C` / `⌘,` | 复制 SSH 命令 / 打开设置 |
+| `↑↓ / ←→ / 回车` | 浏览左侧主机树并连接 |
+| `⌘T` / `⌘⇧T` | 切换 / 新建 tmux 会话（终端打开时） |
+| `⌘⇧S` | 开关 SFTP 侧边面板（终端打开时） |
+| `⌘W` | 关闭当前终端会话 |
 | `⌘0` | 恢复终端默认字号 |
-| `⌘T` | 切换 tmux 会话 |
-| `⌘⇧T` | 新建 tmux 会话 |
-| `↑↓ / ←→ / 回车` | 浏览左侧树并连接 |
+| `↑↓ / Tab / → / Esc` | 选择 / 接受 / 收起历史命令提示 |
 
 终端内按住 `Ctrl` + 滚轮可无极平滑缩放字号（macOS 也支持 `⌘` + 滚轮与捏合）；拖选文字即可复制。
 
-## 配置文件
+## 功能详情
+
+<details>
+<summary>主机管理</summary>
+
+- 完整增删改查与字段校验，支持备注、分组、收藏及使用统计（最近连接时间、连接次数）。
+- 左侧可伸缩树形面板：全部 / 收藏 / 分组 / 最近连接，支持键盘导航。
+- 即时搜索、TCP 延迟探测（`⌘R` 或自动刷新）、私钥状态提示（缺失 / 权限过宽 / 无效）。
+- 导入 `~/.ssh/config` 或任意文件（支持 Host / Match / Include），以及 JSON 导入导出与自动去重。
+- 原子写入并在每次保存时保留 `.bak` 备份；设置页可切换多份命名配置文件。
+
+</details>
+
+<details>
+<summary>内置 SSH 与终端</summary>
+
+- `known_hosts` 校验：支持哈希条目与通配符，首次连接展示 SHA256 指纹供确认。
+- 认证方式：密码、私钥（含加密私钥）、OpenSSH 证书、ssh-agent 与 keyboard-interactive（如二次验证）。
+- 多标签会话：ANSI 真彩色、2000 行滚动历史、拖选复制、OSC 7 工作目录跟踪、无极字号缩放，`Ctrl+R` 与 `Ctrl+A..Z` 快捷键透传。
+- 命令历史幽灵提示：读取本机 `bash` / `zsh` / `fish` 历史，并通过独立 SSH 通道静默获取远端历史。
+- 一键切换 / 按名称新建 tmux 会话、列表内重命名及快捷键速查。
+- 系统终端回退模式：macOS Terminal.app / iTerm2、Windows Terminal / PowerShell / cmd、Linux `gnome-terminal` / Konsole / xterm；跳板机（`-J`）、端口转发与额外 ssh 参数在此模式下生效。
+
+</details>
+
+<details>
+<summary>SFTP 侧边面板（0.4.0）</summary>
+
+- 每条 SSH 连接复用一个持久 SFTP 子系统会话；面板在终端右侧打开，随 `cd`（OSC 7）自动同步目录，也支持手动同步。
+- 远端路径输入、面包屑导航、上级 / 家目录快捷按钮，目录按类型与名称排序并显示大小、修改时间。
+- 从访达 / 资源管理器拖放本地文件或文件夹到面板即可上传，也可通过上传按钮或右键菜单触发；显示整体进度、实时速率与预计剩余时间。
+- 文件右键菜单可复制远端路径。
+
+</details>
+
+<details>
+<summary>个性化与集成</summary>
+
+- 跟随系统 / 浅色 / 深色主题，UI 与等宽字体、文字缩放与界面缩放均可调。
+- 五种界面语言，默认跟随系统语言，可在设置中即时切换。
+- 单实例 IPC：重复启动会唤起已有窗口，`keyterm <别名|地址>` 可直接连接指定主机；默认端口 `47311`，可通过 `KEYTERM_IPC_PORT` 覆盖。
+- 左下角「关于」对话框展示版本号与内置组件信息。
+
+</details>
+
+## 配置与安全
 
 主机与设置以明文 JSON 存放，默认目录：
 
@@ -138,26 +192,32 @@ keyterm --version        # 显示版本
 | Windows | `%APPDATA%\keyterm\` |
 | Linux | `$XDG_CONFIG_HOME/keyterm/`（默认 `~/.config/keyterm/`） |
 
-- `hosts.json`：主机列表（含可选 `password` / `passphrase` 字段）
+- `hosts.json`：主机列表（仅在你主动勾选记住凭证时包含 `password` / `passphrase` 字段）
 - `settings.json`：外观、字体、连接模式、历史提示、界面语言与当前配置文件
 - `ipc.token`：单实例通信令牌
 
-> **安全提示**：Keyterm 按明文设计保存配置，包括你选择记住的密码与私钥口令。Unix 下配置文件权限自动收紧为 `0600`、配置目录为 `0700`。密码不会出现在 `ssh` 命令行参数或进程列表中，但请妥善保护配置目录，勿将含真实凭据的 `hosts.json` 提交到公开仓库。
-
-单实例 IPC 端口默认为 `47311`，可通过环境变量 `KEYTERM_IPC_PORT` 覆盖。
+> **安全提示**：Keyterm 按明文 JSON 设计保存配置。Unix 下配置文件权限自动收紧为 `0600`、配置目录为 `0700`，每次保存还会保留 `.bak` 备份。密码不会出现在 `ssh` 命令行参数或进程列表中，但请妥善保护配置目录，勿将含真实凭据的 `hosts.json` 提交到公开仓库。
 
 ## 技术栈
 
 | 组件 | 用途 |
 |---|---|
-| [cpui](https://github.com/DEEIX-AI/cpui) | CPU 渲染即时模式 UI |
-| [russh](https://github.com/Eugeny/russh) | 纯 Rust SSH 客户端（ring 加密后端） |
+| [cpui](https://github.com/DEEIX-AI/cpui) | CPU 渲染即时模式原生 UI |
+| [russh](https://github.com/Eugeny/russh) | 纯 Rust SSH 客户端（`ring` 加密后端） |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI 转义解析与终端屏幕状态 |
 | [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP 子系统与文件上传 |
 | [ssh2-config](https://github.com/messense/ssh2-config-rs) | OpenSSH config 解析 |
 | tokio | 异步网络与会话任务 |
 
-## 贡献
+## 开发与贡献
+
+```bash
+cargo run
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+python3 -m unittest discover -s scripts
+```
 
 欢迎提交 Issue 与 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 

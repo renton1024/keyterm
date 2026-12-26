@@ -4,7 +4,7 @@
 
 <h1 align="center">Keyterm</h1>
 
-<p align="center"><strong>A native SSH host manager and terminal client, written in pure Rust.</strong></p>
+<p align="center"><strong>A native SSH host manager and terminal client — written entirely in Rust.</strong></p>
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a>
@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/renton1024/keyterm/actions/workflows/ci.yml"><img src="https://github.com/renton1024/keyterm/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="version 0.3.1" />
+  <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="version 0.4.0" />
   <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
@@ -20,14 +20,24 @@
 
 ---
 
-Keyterm keeps your SSH login details in one place and connects with a double-click. It ships with an embedded SSH client (`russh` + `termwiz`) so no external `ssh` binary is required, while still letting you fall back to your system terminal whenever you want.
+Keep every SSH host in one place, double-click to connect, and get a real terminal with an embedded pure-Rust SSH client. No `ssh` binary, no Electron, no background daemon — just one fast native window on macOS, Windows, and Linux.
+
+## Why Keyterm
+
+| | |
+|---|---|
+| **Pure-Rust SSH, no external dependency** | Built on `russh` + `termwiz` with the `ring` crypto backend. `known_hosts` verification, password / private key / OpenSSH certificate / ssh-agent / keyboard-interactive auth — all in-process. Prefer your usual `ssh`? Switch to system terminal mode anytime. |
+| **A host tree that actually helps** | Resizable sidebar with groups, favorites, recent connections, instant search, live TCP latency badges, and one-click `~/.ssh/config` import. Pick a host with the keyboard or the mouse. |
+| **A terminal, not a text box** | ANSI true color, 2000-line scrollback, drag-to-select copy, smooth `Ctrl` / `⌘` + scroll zoom, multi-tab sessions, ghost-text command history suggestions (local shell history + remote history), and tmux session switching / creation. |
+| **SFTP side panel** *(new in 0.4.0)* | Browse remote directories alongside your shell, navigate by breadcrumbs or path, drag & drop files and folders to upload, with live transfer speed and ETA. Stays in sync with the terminal's working directory. |
+| **Made to feel like yours** | System / light / dark appearance, configurable UI and monospace fonts, five UI languages (简体中文 / 繁體中文 / English / 日本語 / 한국어), multiple named JSON configs, and a single-instance launcher that accepts a host on the command line. |
 
 ## Screenshots
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/renton1024/keyterm/main/docs/screenshots/01-hosts.png" width="960" alt="Keyterm host tree and overview" />
 </p>
-<p align="center"><sub>Host tree with groups, favorites, recent connections, and live latency</sub></p>
+<p align="center"><sub>Resizable host tree with groups, favorites, recent connections and live latency</sub></p>
 
 <table>
   <tr>
@@ -54,21 +64,32 @@ Keyterm keeps your SSH login details in one place and connects with a double-cli
 
 <sub>Screenshots were captured against a local demo SSH server; host names, addresses and output are illustrative.</sub>
 
-## Highlights
+## Version status
 
-| | |
+Current release: **v0.4.0** · See [CHANGELOG.md](CHANGELOG.md) for the full history. Releases are published automatically from Conventional Commits pushed to `main`, and every release ships checksums (`SHA256SUMS.txt`) for all platform archives.
+
+| Version | Highlights |
 |---|---|
-| **Host management** | Full CRUD, groups, favorites, recent connections, instant search, live TCP latency probing, OpenSSH `~/.ssh/config` import |
-| **Embedded SSH client** | Pure Rust (`russh` + `termwiz`): `known_hosts` verification (hashed, wildcard, SHA256 fingerprint prompt), password / private key / certificate / ssh-agent / keyboard-interactive authentication, multi-tab sessions |
-| **System terminal mode** | Switch to macOS Terminal.app / iTerm2, Windows cmd / PowerShell, or your Linux terminal emulator |
-| **Modern terminal** | ANSI true color, 2000-line scrollback, drag-to-select copy, smooth continuous Ctrl/⌘ + scroll font zoom, Ctrl+R and Ctrl+A..Z passthrough, auto-focus and scroll-to-bottom after login |
-| **Productivity** | Local + remote command history suggestions (ghost preview), SFTP file and folder upload, one-click tmux session switching / creation / cheat sheet |
-| **Personalization** | System / light / dark themes, configurable UI and monospace fonts, five UI languages (简体中文 / 繁體中文 / English / 日本語 / 한국어), multiple named JSON configuration files |
-| **Single instance** | Relaunching focuses the existing window; open a connection directly from the command line |
+| **0.4.0** | SFTP redesigned as a right-side file manager with drag-and-drop upload, transfer speed and ETA |
+| **0.3.3** | Removed hardcoded Chinese strings from the English UI |
+| **0.3.2** | Private config file permissions (`0600` / `0700`), modularized session & i18n code with end-to-end SSH tests, CI supply-chain checks |
 
-## Installation
+**Current scope to be aware of:**
 
-Download a ready-made package from [GitHub Releases](https://github.com/renton1024/keyterm/releases) (macOS `.dmg` / `.zip`, Windows `.zip`, Linux `.tar.gz`, with `SHA256SUMS.txt`), or build from source with Rust 1.85+ (edition 2024):
+- The SFTP panel supports remote directory browsing and **uploads** (files and folders); download, rename and delete are not implemented yet.
+- Jump hosts (`-J`), port forwarding and custom `ssh` options in a host's **extra args** apply to **system terminal mode**. The embedded SSH client does not yet establish jump tunnels or parse extra args.
+
+## Install
+
+Download a prebuilt package from [GitHub Releases](https://github.com/renton1024/keyterm/releases):
+
+| Platform | Artifact |
+|---|---|
+| macOS (Apple Silicon) | `.dmg` / `.zip` containing `keyterm.app` |
+| Windows (x86_64) | `.zip` with `keyterm.exe` |
+| Linux (x86_64) | `.tar.gz` with `keyterm` |
+
+Or build from source with Rust 1.85+ (edition 2024):
 
 ```bash
 git clone https://github.com/renton1024/keyterm.git
@@ -84,27 +105,17 @@ The binary is written to `target/release/keyterm` (`target/release/keyterm.exe` 
 ./scripts/package_macos.sh
 ```
 
-This builds the release binary and creates `dist/keyterm.app` with the application icon and version metadata, then reveals it in Finder without launching it. Drag it into `/Applications` to install.
+Builds the release binary and creates `dist/keyterm.app` with the app icon and version metadata, then reveals it in Finder without launching it. Drag it into `/Applications` to install.
 
-### Publishing a release (GitHub)
+### Publishing a release
 
-Open **Actions → Release → Run workflow** on GitHub, optionally enter a tag (defaults to `v<version in Cargo.toml>`), choose draft / pre-release if needed, and run it. The workflow builds all three platforms and publishes a GitHub Release with notes generated from `CHANGELOG.md`. Pushing a `v*` tag triggers the same workflow automatically. `scripts/bump_version.py <X.Y.Z>` keeps version numbers in sync.
-
-For development:
-
-```bash
-cargo run
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-python3 -m unittest discover -s scripts
-```
+Push a `v*` tag or open **Actions → Release → Run workflow** on GitHub (leave `tag` empty to use `v<Cargo.toml version>`; optional draft / pre-release / overwrite). Push to `main` runs `scripts/auto_bump.py` to derive the next version, update `CHANGELOG.md` and README badges, and tag the release automatically. `scripts/bump_version.py <X.Y.Z>` is available for manual version bumps.
 
 ## Usage
 
 ```bash
 keyterm                  # launch (or focus the existing window)
-keyterm <alias|host>     # connect to a host (reusing the existing window)
+keyterm <alias|host>     # connect to a host in the existing window
 keyterm --list           # list saved hosts
 keyterm --help           # show help
 keyterm --version        # show version
@@ -114,23 +125,66 @@ keyterm --version        # show version
 
 | Shortcut | Action |
 |---|---|
-| `⌘N` | Add host |
-| `⌘F` | Search hosts |
-| `⌘E` | Edit host |
-| `⌘C` | Copy SSH command / selected terminal text |
-| `⌘R` | Refresh connection latency |
-| `⌘⌫` | Delete host |
-| `⌘,` | Open settings |
+| `⌘N` / `⌘E` / `⌘⌫` | Add / edit / delete host |
+| `⌘F` / `⌘R` | Search hosts / refresh latency |
+| `⌘C` / `⌘,` | Copy SSH command / open settings |
+| `↑↓ / ←→ / Enter` | Navigate the host tree and connect |
+| `⌘T` / `⌘⇧T` | Switch / create tmux session (terminal open) |
+| `⌘⇧S` | Toggle the SFTP side panel (terminal open) |
+| `⌘W` | Close the active terminal session |
 | `⌘0` | Reset terminal font size |
-| `⌘T` | Switch tmux session |
-| `⌘⇧T` | Create tmux session |
-| `↑↓ / ←→ / Enter` | Navigate the left host tree and connect |
+| `↑↓ / Tab / → / Esc` | Choose / accept / dismiss history suggestions |
 
 Hold `Ctrl` and scroll in the terminal for continuous font zoom (on macOS `⌘` + scroll and pinch work too); drag to select text and copy it.
 
-## Configuration
+## Features in detail
 
-Hosts and settings are stored as plain-text JSON in:
+<details>
+<summary>Host management</summary>
+
+- Full create / read / update / delete with validation, notes, groups, favorites and usage stats (`last_used`, `connect_count`).
+- Resizable left tree with **All / Favorites / Groups / Recent** views and keyboard navigation.
+- Instant search, live TCP latency probing (`⌘R` or automatic), and private-key status hints (missing / insecure permissions / invalid).
+- Import `~/.ssh/config` (or any file) with Host / Match / Include handling, plus JSON import/export with automatic deduplication.
+- Atomic writes with a `.bak` backup on every save, and multiple named config files selectable from Settings.
+
+</details>
+
+<details>
+<summary>Embedded SSH & terminal</summary>
+
+- `known_hosts` verification with hashed entries, wildcards and SHA256 fingerprint confirmation before trusting a new host.
+- Authentication: password, private key (including encrypted keys), OpenSSH certificate, ssh-agent, and keyboard-interactive (e.g. 2FA).
+- Multi-tab sessions with ANSI true color, 2000-line scrollback, drag-to-select copy, OSC 7 working-directory tracking, continuous font zoom, and `Ctrl+R` / `Ctrl+A..Z` passthrough.
+- Command history suggestions as ghost text: local `bash` / `zsh` / `fish` history and remote shell history fetched over a separate SSH channel.
+- One-click tmux session switcher, named session creation, in-list rename and a key-binding cheat sheet.
+- System terminal fallback: macOS Terminal.app / iTerm2, Windows Terminal / PowerShell / cmd, Linux `gnome-terminal` / Konsole / xterm. This mode is where jump hosts (`-J`), port forwarding and extra `ssh` arguments take effect.
+
+</details>
+
+<details>
+<summary>SFTP side panel (0.4.0)</summary>
+
+- Persistent SFTP subsystem per SSH connection; opens next to the terminal and follows `cd` via OSC 7, with manual sync.
+- Remote path input, breadcrumb navigation, parent / home shortcuts, sorted directory listing with file size and modification time.
+- Drag & drop local files or folders from Finder / Explorer onto the panel, or use the upload button / right-click action, with overall progress, transfer speed and ETA.
+- Copy remote path to clipboard from the file context menu.
+
+</details>
+
+<details>
+<summary>Personalization & integration</summary>
+
+- System / light / dark themes, UI and monospace font selection, text scale and UI zoom.
+- Five UI languages, following the system locale by default and switchable at runtime.
+- Single-instance IPC: relaunching focuses the existing window; `keyterm <alias|host>` opens a connection directly. Default port `47311`, overridable with `KEYTERM_IPC_PORT`.
+- About dialog with version and bundled-component credits.
+
+</details>
+
+## Configuration & security
+
+Hosts and settings are plain-text JSON stored in the platform config directory:
 
 | Platform | Path |
 |---|---|
@@ -138,28 +192,34 @@ Hosts and settings are stored as plain-text JSON in:
 | Windows | `%APPDATA%\keyterm\` |
 | Linux | `$XDG_CONFIG_HOME/keyterm/` (default `~/.config/keyterm/`) |
 
-- `hosts.json`: host list (with optional `password` / `passphrase` fields)
-- `settings.json`: appearance, fonts, connection mode, history suggestions, language, active config file
-- `ipc.token`: single-instance IPC token
+- `hosts.json` — host list, including optional `password` / `passphrase` fields only when you choose to remember credentials.
+- `settings.json` — appearance, fonts, connection mode, history suggestions, language and active config file.
+- `ipc.token` — single-instance IPC token.
 
-> **Security note**: Keyterm intentionally stores configuration in plain text, including passwords and key passphrases if you choose to remember them. On Unix, config files are restricted to `0600` and the config directory to `0700`. Passwords are never passed on the `ssh` command line or exposed in the process list, but please protect your config directory and never commit a `hosts.json` containing real credentials to a public repository.
-
-The single-instance IPC port defaults to `47311` and can be overridden with `KEYTERM_IPC_PORT`.
+> **Security note**: Keyterm deliberately uses plain-text JSON. On Unix, config files and the config directory are restricted to `0600` and `0700`, and every save keeps a `.bak` copy. Passwords are never passed on the `ssh` command line or exposed in the process list, but please protect your config directory and never commit a `hosts.json` containing real credentials to a public repository.
 
 ## Tech stack
 
 | Component | Purpose |
 |---|---|
-| [cpui](https://github.com/DEEIX-AI/cpui) | CPU-rendered immediate-mode UI |
-| [russh](https://github.com/Eugeny/russh) | Pure Rust SSH client (ring crypto backend) |
+| [cpui](https://github.com/DEEIX-AI/cpui) | CPU-rendered immediate-mode native UI |
+| [russh](https://github.com/Eugeny/russh) | Pure Rust SSH client (`ring` crypto backend) |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI escape parsing and terminal screen state |
-| [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP subsystem and file uploads |
+| [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP subsystem and file upload |
 | [ssh2-config](https://github.com/messense/ssh2-config-rs) | OpenSSH config parsing |
 | tokio | Async networking and session tasks |
 
-## Contributing
+## Development
 
-Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+```bash
+cargo run
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+python3 -m unittest discover -s scripts
+```
+
+Issues and pull requests are welcome — please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
