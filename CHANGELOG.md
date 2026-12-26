@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.6.0] - 2026-12-26
+
+### Added
+
+- **sftp,terminal**: full remote file manager, mouse/OSC 52/8 and auto reconnect
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
