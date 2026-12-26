@@ -338,6 +338,18 @@ pub fn new_id() -> String {
     format!("{nanos:x}-{seq:x}")
 }
 
+/// 左侧树形主机面板的节点标识。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TreeKey {
+    All,
+    Favorites,
+    Groups,
+    Recent,
+    Group(String),
+    Ungrouped,
+    Host(String),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,16 +440,4 @@ mod tests {
             ]
         );
     }
-}
-
-/// 左侧树形主机面板的节点标识。
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum TreeKey {
-    All,
-    Favorites,
-    Groups,
-    Recent,
-    Group(String),
-    Ungrouped,
-    Host(String),
 }
