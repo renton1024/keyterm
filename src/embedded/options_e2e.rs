@@ -449,6 +449,9 @@ fn free_port() -> u16 {
 
 #[test]
 fn e2e_jump_local_dynamic_and_remote_forwards() {
+    let _home_guard = crate::embedded::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let home: PathBuf = std::env::temp_dir().join(format!("keyterm-options-e2e-{}", new_id()));
     std::fs::create_dir_all(&home).expect("temp home");
     let original_home = std::env::var_os("HOME");

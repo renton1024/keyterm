@@ -12,8 +12,8 @@ use terminal_view_prompt::{PromptResult, render_prompt};
 
 use crate::embedded::SessionManager;
 use crate::embedded::session::SessionStatus;
-use crate::embedded::terminal::{self};
-use crate::embedded::terminal::{MouseEventKind, MouseMode, MouseMods};
+use crate::ui::cpui_terminal as terminal;
+use crate::ui::cpui_terminal::{MouseEventKind, MouseMode, MouseMods};
 
 pub const DEFAULT_ROWS: u16 = 28;
 pub const DEFAULT_COLS: u16 = 96;

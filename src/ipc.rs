@@ -5,8 +5,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use cpui::Waker;
 use serde::{Deserialize, Serialize};
+
+/// 与渲染前端无关的事件循环唤醒回调。
+pub type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
 use crate::config::config_dir;
 use crate::model::new_id;
@@ -24,7 +26,7 @@ pub enum IpcCommand {
 /// 运行在已有实例中的本地回环服务。
 pub struct IpcServer {
     rx: Receiver<IpcCommand>,
-    waker: Arc<Mutex<Option<Waker>>>,
+    waker: Arc<Mutex<Option<WakeFn>>>,
 }
 
 impl IpcServer {
@@ -34,7 +36,7 @@ impl IpcServer {
         let listener = TcpListener::bind(("127.0.0.1", port)).ok()?;
         let token = token()?;
         let (tx, rx) = mpsc::channel();
-        let waker: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
+        let waker: Arc<Mutex<Option<WakeFn>>> = Arc::new(Mutex::new(None));
         let waker_thread = Arc::clone(&waker);
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -60,7 +62,7 @@ impl IpcServer {
                     if let Ok(guard) = waker_thread.lock()
                         && let Some(waker) = guard.as_ref()
                     {
-                        waker.wake();
+                        waker();
                     }
                 }
             }
@@ -69,7 +71,7 @@ impl IpcServer {
     }
 
     /// 注册 UI 事件循环唤醒器，使外部命令能立即唤起主窗口。
-    pub fn set_waker(&self, waker: Waker) {
+    pub fn set_waker(&self, waker: WakeFn) {
         if let Ok(mut guard) = self.waker.lock() {
             *guard = Some(waker);
         }

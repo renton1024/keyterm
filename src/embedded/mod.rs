@@ -10,8 +10,7 @@ pub mod session;
 #[path = "session_auth.rs"]
 mod session_auth;
 pub mod sftp;
-pub mod terminal;
-mod termwiz_screen;
+pub mod termwiz_screen;
 pub mod tmux;
 pub mod tunnel;
 
@@ -92,6 +91,10 @@ impl SessionManager {
         self.sessions.is_empty()
     }
 }
+
+/// 序列化修改进程 HOME 环境变量的测试，避免并行测试互相干扰。
+#[cfg(test)]
+pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod options_e2e;

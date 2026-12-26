@@ -31,7 +31,7 @@ Keep every SSH host in one place, double-click to connect, and get a real termin
 | **A terminal, not a text box** | ANSI true color, 2000-line scrollback, xterm mouse reporting for `vim` / `tmux`, OSC 52 clipboard write-back, clickable OSC 8 hyperlinks, drag-to-select copy, smooth `Ctrl` / `⌘` + scroll zoom, multi-tab sessions, ghost-text command history suggestions, tmux session switching, keepalive and automatic reconnect after unexpected drops. |
 | **Full SFTP side panel** | Browse remote directories alongside your shell with POSIX permissions, upload / download files and folders (with recursive traversal, resume and cancel), delete, rename, create directories, and monitor live transfer speed and ETA. Stays in sync with the terminal's working directory. |
 | **Made to feel like yours** | System / light / dark appearance, configurable UI and monospace fonts, five UI languages (简体中文 / 繁體中文 / English / 日本語 / 한국어), multiple named JSON configs, and a single-instance launcher that accepts a host on the command line. |
-| **GPUI by default, CPUI always available** | The default window and GPU compositor is [GPUI](https://gpui.rs) (Metal on macOS, WGPU elsewhere), while the complete cpui immediate-mode interface is preserved bit-for-bit through an offscreen frame bridge. Switch between `GPUI` and `CPUI` in Settings → Appearance & Fonts → Rendering backend; the change restarts the window immediately. |
+| **Two independent native frontends** | [GPUI](https://gpui.rs) is the default frontend, built entirely with native GPUI and `gpui-component` widgets (no cpui code involved). The original [cpui](https://github.com/DEEIX-AI/cpui) immediate-mode frontend remains available as a completely separate implementation. Both share the same headless core (SSH, SFTP, terminal emulation, config, i18n, IPC). Switch between `GPUI` and `CPUI` in Settings → Appearance & Fonts → Rendering backend; the change restarts the window immediately. |
 
 ## Screenshots
 
@@ -207,8 +207,8 @@ Hosts and settings are plain-text JSON stored in the platform config directory:
 
 | Component | Purpose |
 |---|---|
-| [gpui](https://gpui.rs) | Default GPU window, compositor and event loop |
-| [cpui](https://github.com/DEEIX-AI/cpui) | Immediate-mode UI drawing, bridged into GPUI or used natively |
+| [gpui](https://gpui.rs) + [gpui-component](https://github.com/longbridge/gpui-component) | Default frontend: GPU window, compositor and native widgets |
+| [cpui](https://github.com/DEEIX-AI/cpui) | Alternative frontend: immediate-mode CPU UI drawing (independent of GPUI) |
 | [russh](https://github.com/Eugeny/russh) | Pure Rust SSH client (`ring` crypto backend) |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI escape parsing and terminal screen state |
 | [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP subsystem and remote file management |

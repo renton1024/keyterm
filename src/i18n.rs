@@ -5,7 +5,6 @@
 use std::fmt::Display;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use cpui::Locale;
 use serde::{Deserialize, Serialize};
 
 /// 用户在设置中选择的语言偏好。
@@ -48,10 +47,25 @@ impl Language {
     /// 按系统偏好顺序解析实际语言；未匹配时回退英文。
     pub fn resolve(self) -> Lang {
         match self {
-            Language::System => cpui::preferred_languages()
-                .iter()
-                .find_map(|tag| Locale::for_language(tag).map(Lang::from))
-                .unwrap_or(Lang::En),
+            Language::System => {
+                let tag = std::env::var("LC_ALL")
+                    .or_else(|_| std::env::var("LC_MESSAGES"))
+                    .or_else(|_| std::env::var("LANG"))
+                    .unwrap_or_default()
+                    .to_lowercase();
+                if tag.starts_with("zh_tw") || tag.starts_with("zh_hk") || tag.starts_with("zh-mo")
+                {
+                    Lang::ZhTw
+                } else if tag.starts_with("zh") {
+                    Lang::ZhCn
+                } else if tag.starts_with("ja") {
+                    Lang::Ja
+                } else if tag.starts_with("ko") {
+                    Lang::Ko
+                } else {
+                    Lang::En
+                }
+            }
             Language::ZhCn => Lang::ZhCn,
             Language::ZhTw => Lang::ZhTw,
             Language::En => Lang::En,
@@ -61,46 +75,24 @@ impl Language {
     }
 }
 
-impl From<Locale> for Lang {
-    fn from(locale: Locale) -> Self {
-        if locale == Locale::zh_cn() {
-            Lang::ZhCn
-        } else if locale == Locale::zh_tw() {
-            Lang::ZhTw
-        } else if locale == Locale::ja() {
-            Lang::Ja
-        } else if locale == Locale::ko() {
-            Lang::Ko
-        } else {
-            Lang::En
-        }
-    }
-}
-
-impl Lang {
-    pub fn to_cpui(self) -> Locale {
-        match self {
-            Lang::En => Locale::en(),
-            Lang::ZhCn => Locale::zh_cn(),
-            Lang::ZhTw => Locale::zh_tw(),
-            Lang::Ja => Locale::ja(),
-            Lang::Ko => Locale::ko(),
-        }
-    }
-}
-
 static CURRENT: AtomicU8 = AtomicU8::new(Lang::En as u8);
 
-/// 启动时根据设置初始化语言，返回 cpui 使用的 Locale。
-pub fn init(pref: Language) -> Locale {
+/// 启动时根据设置初始化语言，返回实际生效的显示语言。
+pub fn init(pref: Language) -> Lang {
     let lang = pref.resolve();
     CURRENT.store(lang as u8, Ordering::Relaxed);
-    lang.to_cpui()
+    lang
 }
 
-/// 运行时切换语言，返回 cpui 使用的 Locale。
-pub fn set(pref: Language) -> Locale {
+/// 运行时切换语言，返回实际生效的显示语言。
+pub fn set(pref: Language) -> Lang {
     init(pref)
+}
+
+/// 直接设置已解析的语言（供 cpui 前端按系统偏好顺序解析后使用）。
+pub fn set_resolved(lang: Lang) -> Lang {
+    CURRENT.store(lang as u8, Ordering::Relaxed);
+    lang
 }
 
 /// 当前生效语言。

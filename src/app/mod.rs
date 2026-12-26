@@ -3,6 +3,7 @@ mod view;
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cpui::{App, AppControl, Ui, Window};
@@ -76,12 +77,11 @@ pub struct Launcher {
     /// 滚轮缩放产生的新字号待防抖落盘，避免每帧写 settings.json。
     pub(super) font_dirty: bool,
     pub(super) last_font_change: Instant,
-    /// GPUI 宿主注入的唤醒器；cpui 原生窗口为 None。
+    /// cpui 前端注册的事件循环唤醒器。
     pub(super) waker: Option<cpui::Waker>,
 }
 
-pub static RESTART_FOR_BACKEND: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub use crate::config::RESTART_FOR_BACKEND;
 
 impl Launcher {
     pub fn new(ipc: Option<IpcServer>, initial_connect: Option<String>) -> Self {
@@ -128,10 +128,6 @@ impl Launcher {
             last_font_change: Instant::now(),
             waker: None,
         }
-    }
-
-    pub fn set_waker(&mut self, waker: cpui::Waker) {
-        self.waker = Some(waker);
     }
 
     pub(super) fn selected_host(&self) -> Option<Host> {
@@ -309,9 +305,15 @@ impl App for Launcher {
             return;
         };
         if let Some(waker) = &self.waker {
-            ipc.set_waker(waker.clone());
+            ipc.set_waker({
+                let w = waker.clone();
+                Arc::new(move || w.wake())
+            });
         } else {
-            ipc.set_waker(app.waker());
+            ipc.set_waker(Arc::new({
+                let w = app.waker();
+                move || w.wake()
+            }));
         }
         let mut commands = Vec::new();
         while let Some(cmd) = ipc.try_recv() {

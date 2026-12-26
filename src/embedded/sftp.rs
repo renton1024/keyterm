@@ -16,8 +16,9 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 use crate::embedded::session::{ClientHandler, EventSender, SessionEvent};
 
 /// 传输方向。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TransferKind {
+    #[default]
     Upload,
     Download,
 }

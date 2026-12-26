@@ -1,0 +1,429 @@
+//! 完全独立的 GPUI 渲染前端：原生 GPUI 窗口 + gpui-component 控件，
+//! 不承载、不转换、不绘制任何 cpui 界面。
+
+use gpui::prelude::*;
+mod dialogs;
+mod footer;
+mod hosts;
+mod model;
+mod sftp;
+mod sidebar;
+mod terminal;
+
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use gpui::{
+    AnyWindowHandle, App, AppContext, Application, Bounds, Context, Entity, FocusHandle, Focusable,
+    KeyDownEvent, Modifiers, Render, SharedString, Timer, WeakEntity, Window, WindowOptions, div,
+    px, size,
+};
+use gpui_component::{Root, Theme};
+
+use crate::config::{self, AppearanceMode};
+use crate::ipc::IpcServer;
+
+pub use self::model::{Dialog, EditorFields, Model, Notice, SettingsTab, SftpInputKind};
+
+/// 主窗口句柄，供只有 `&mut App` 的事件回调（`Button::on_click` 等）安全更新 RootView。
+static MAIN_WINDOW: Mutex<Option<AnyWindowHandle>> = Mutex::new(None);
+
+/// 在事件回调中更新 RootView，同时提供 `&mut Window` 与 `Context<RootView>`。
+pub(crate) fn update_root<R>(
+    weak: &WeakEntity<RootView>,
+    cx: &mut App,
+    f: impl FnOnce(&mut RootView, &mut Window, &mut Context<RootView>) -> R,
+) -> Option<R> {
+    let handle = *MAIN_WINDOW.lock().ok()?.as_ref()?;
+    handle
+        .update(cx, |_, window, cx| {
+            weak.update(cx, |view, cx| f(view, window, cx))
+        })
+        .ok()?
+        .ok()
+}
+
+/// 启动独立的 GPUI 前端。
+pub fn run(ipc: Option<IpcServer>, initial_connect: Option<String>) {
+    let app = Application::new();
+    app.run(move |cx| {
+        gpui_component::init(cx);
+        let settings = config::load_settings();
+        apply_appearance(&settings.appearance, cx);
+        let wake_flag = Arc::new(AtomicBool::new(false));
+        let weak_wake = Arc::clone(&wake_flag);
+        if let Some(ipc) = &ipc {
+            ipc.set_waker(Arc::new(move || {
+                weak_wake.store(true, std::sync::atomic::Ordering::Release)
+            }));
+        }
+        let model = Model::new(ipc, initial_connect, wake_flag);
+        let options = WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1040.0), px(640.0)),
+                cx,
+            ))),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(SharedString::new("Keyterm")),
+                ..Default::default()
+            }),
+            is_resizable: true,
+            is_minimizable: true,
+            focus: true,
+            show: true,
+            ..Default::default()
+        };
+        let handle = cx
+            .open_window(options, |window, cx| {
+                let view = cx.new(|cx| RootView::new(model, window, cx));
+                let weak = view.downgrade();
+                start_ticker(weak.clone(), cx);
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .expect("open GPUI window");
+        if let Ok(mut slot) = MAIN_WINDOW.lock() {
+            *slot = Some(*handle);
+        }
+        cx.activate(true);
+    });
+}
+
+pub(crate) fn apply_appearance(mode: &AppearanceMode, cx: &mut App) {
+    match mode {
+        AppearanceMode::System => Theme::sync_system_appearance(None, cx),
+        AppearanceMode::Light => Theme::change(gpui_component::ThemeMode::Light, None, cx),
+        AppearanceMode::Dark => Theme::change(gpui_component::ThemeMode::Dark, None, cx),
+    }
+}
+
+fn start_ticker(weak: WeakEntity<RootView>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            Timer::after(Duration::from_millis(50)).await;
+            let _ = weak.update(cx, |view, cx| {
+                view.tick(cx);
+            });
+        }
+    })
+    .detach();
+}
+
+pub struct RootView {
+    pub model: Model,
+    pub weak: WeakEntity<RootView>,
+    pub focus_handle: FocusHandle,
+    pub search_input: Entity<gpui_component::input::InputState>,
+    pub sftp_path_input: Entity<gpui_component::input::InputState>,
+    pub sftp_inline_input: Entity<gpui_component::input::InputState>,
+    pub editor_inputs: EditorInputs,
+    pub credential_inputs: CredentialInputs,
+    pub tmux_input: Entity<gpui_component::input::InputState>,
+}
+
+pub struct EditorInputs {
+    pub name: Entity<gpui_component::input::InputState>,
+    pub host: Entity<gpui_component::input::InputState>,
+    pub port: Entity<gpui_component::input::InputState>,
+    pub user: Entity<gpui_component::input::InputState>,
+    pub identity: Entity<gpui_component::input::InputState>,
+    pub group: Entity<gpui_component::input::InputState>,
+    pub jump: Entity<gpui_component::input::InputState>,
+    pub extra_args: Entity<gpui_component::input::InputState>,
+    pub note: Entity<gpui_component::input::InputState>,
+    pub password: Entity<gpui_component::input::InputState>,
+    pub passphrase: Entity<gpui_component::input::InputState>,
+}
+
+pub struct CredentialInputs {
+    pub password: Entity<gpui_component::input::InputState>,
+    pub passphrase: Entity<gpui_component::input::InputState>,
+}
+
+impl RootView {
+    fn new(model: Model, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search_input = cx.new(|cx| {
+            gpui_component::input::InputState::new(window, cx)
+                .placeholder(crate::tr!("搜索主机…（⌘F）"))
+        });
+        let sftp_path_input = cx.new(|cx| {
+            gpui_component::input::InputState::new(window, cx)
+                .placeholder(crate::tr!("远端目标目录"))
+        });
+        let sftp_inline_input = cx.new(|cx| gpui_component::input::InputState::new(window, cx));
+        let tmux_input = cx.new(|cx| {
+            gpui_component::input::InputState::new(window, cx).placeholder(crate::tr!("会话名称"))
+        });
+        let mk = |window: &mut Window, cx: &mut Context<Self>, placeholder: &'static str| {
+            cx.new(|cx| gpui_component::input::InputState::new(window, cx).placeholder(placeholder))
+        };
+        let editor_inputs = EditorInputs {
+            name: mk(window, cx, crate::tr!("别名")),
+            host: mk(window, cx, crate::tr!("主机地址")),
+            port: mk(window, cx, "22"),
+            user: mk(window, cx, crate::tr!("用户名")),
+            identity: mk(window, cx, crate::tr!("证书 / 私钥路径")),
+            group: mk(window, cx, crate::tr!("分组")),
+            jump: mk(window, cx, crate::tr!("跳板机（可选）")),
+            extra_args: mk(window, cx, crate::tr!("额外 SSH 参数（可选）")),
+            note: mk(window, cx, crate::tr!("备注")),
+            password: cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder(crate::tr!("登录密码"))
+                    .masked(true)
+            }),
+            passphrase: cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder(crate::tr!("私钥口令"))
+                    .masked(true)
+            }),
+        };
+        let credential_inputs = CredentialInputs {
+            password: cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder(crate::tr!("登录密码"))
+                    .masked(true)
+            }),
+            passphrase: cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder(crate::tr!("私钥口令"))
+                    .masked(true)
+            }),
+        };
+        let weak = cx.weak_entity();
+        Self {
+            model,
+            weak,
+            focus_handle: cx.focus_handle(),
+            search_input,
+            sftp_path_input,
+            sftp_inline_input,
+            editor_inputs,
+            credential_inputs,
+            tmux_input,
+        }
+    }
+
+    pub fn tick(&mut self, cx: &mut Context<Self>) {
+        let clipboard_read = || cx.read_from_clipboard().and_then(|item| item.text());
+        self.model.tick(clipboard_read, |text| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+        });
+        cx.notify();
+    }
+
+    /// 同步编辑器输入控件到当前 EditorFields。
+    pub fn sync_editor_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let f = &self.model.editor;
+        let values: Vec<(Entity<gpui_component::input::InputState>, String)> = vec![
+            (self.editor_inputs.name.clone(), f.name.clone()),
+            (self.editor_inputs.host.clone(), f.host.clone()),
+            (self.editor_inputs.port.clone(), f.port.clone()),
+            (self.editor_inputs.user.clone(), f.user.clone()),
+            (self.editor_inputs.identity.clone(), f.identity.clone()),
+            (self.editor_inputs.group.clone(), f.group.clone()),
+            (self.editor_inputs.jump.clone(), f.jump.clone()),
+            (self.editor_inputs.extra_args.clone(), f.extra_args.clone()),
+            (self.editor_inputs.note.clone(), f.note.clone()),
+            (self.editor_inputs.password.clone(), f.password.clone()),
+            (self.editor_inputs.passphrase.clone(), f.passphrase.clone()),
+        ];
+        for (state, value) in values {
+            if state.read(cx).value().as_ref() != value.as_str() {
+                state.update(cx, |input, cx| input.set_value(value, window, cx));
+            }
+        }
+    }
+
+    /// 从编辑器输入控件回读到 EditorFields。
+    pub fn read_editor_inputs(&mut self, cx: &Context<Self>) {
+        let f = &mut self.model.editor;
+        f.name = self.editor_inputs.name.read(cx).value().to_string();
+        f.host = self.editor_inputs.host.read(cx).value().to_string();
+        f.port = self.editor_inputs.port.read(cx).value().to_string();
+        f.user = self.editor_inputs.user.read(cx).value().to_string();
+        f.identity = self.editor_inputs.identity.read(cx).value().to_string();
+        f.group = self.editor_inputs.group.read(cx).value().to_string();
+        f.jump = self.editor_inputs.jump.read(cx).value().to_string();
+        f.extra_args = self.editor_inputs.extra_args.read(cx).value().to_string();
+        f.note = self.editor_inputs.note.read(cx).value().to_string();
+        f.password = self.editor_inputs.password.read(cx).value().to_string();
+        f.passphrase = self.editor_inputs.passphrase.read(cx).value().to_string();
+    }
+
+    pub fn sync_credential_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let password = self.model.credential.password.clone();
+        let passphrase = self.model.credential.passphrase.clone();
+        if self.credential_inputs.password.read(cx).value().as_ref() != password.as_str() {
+            self.credential_inputs
+                .password
+                .update(cx, |i, cx| i.set_value(password, window, cx));
+        }
+        if self.credential_inputs.passphrase.read(cx).value().as_ref() != passphrase.as_str() {
+            self.credential_inputs
+                .passphrase
+                .update(cx, |i, cx| i.set_value(passphrase, window, cx));
+        }
+    }
+
+    pub fn read_credential_inputs(&mut self, cx: &Context<Self>) {
+        self.model.credential.password =
+            self.credential_inputs.password.read(cx).value().to_string();
+        self.model.credential.passphrase = self
+            .credential_inputs
+            .passphrase
+            .read(cx)
+            .value()
+            .to_string();
+    }
+
+    fn handle_shortcuts(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let k = &event.keystroke;
+        let m = k.modifiers;
+        if self.model.dialog != Dialog::None {
+            if k.key == "escape" {
+                self.model.dialog = Dialog::None;
+                cx.notify();
+                return true;
+            }
+            return false;
+        }
+        if cmd(&m) {
+            match k.key.as_str() {
+                "n" => {
+                    self.model.editor = EditorFields::new();
+                    self.model.dialog = Dialog::Editor;
+                }
+                "f" => {
+                    let input = self.search_input.clone();
+                    input.update(cx, |i, cx| i.focus(window, cx));
+                }
+                "," => self.model.dialog = Dialog::Settings,
+                "0" => {
+                    self.model.terminal.target_font_size =
+                        crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
+                    self.model.terminal.font_dirty = true;
+                    self.model.terminal.last_font_change = Some(std::time::Instant::now());
+                }
+                "r" => {
+                    self.model.latency.probe_all(&self.model.config.hosts);
+                    self.model.last_probe = std::time::Instant::now();
+                }
+                "w" if self.model.terminal_open => self.model.close_active_session(),
+                "s" if self.model.terminal_open && m.shift => {
+                    if self.model.sftp.open {
+                        self.model.sftp.open = false;
+                    } else {
+                        self.model.open_sftp_for_active();
+                    }
+                }
+                "t" if self.model.terminal_open => {
+                    if m.shift {
+                        self.model.tmux_name.clear();
+                        self.model.dialog = Dialog::TmuxNew;
+                    } else {
+                        self.model.tmux_list();
+                        self.model.dialog = Dialog::TmuxSessions;
+                    }
+                }
+                "e" => {
+                    if let Some(host) = self.model.selected_host() {
+                        self.model.editor = EditorFields::from_host(&host);
+                        self.model.dialog = Dialog::Editor;
+                    }
+                }
+                "c" => {
+                    if let Some(host) = self.model.selected_host() {
+                        let cmd = self.model.copy_command(host);
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd.clone()));
+                        self.model
+                            .toast(Notice::ok(crate::tr!("已复制 ssh 命令到剪贴板")));
+                    }
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        false
+    }
+}
+
+impl Focusable for RootView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for RootView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let weak = self.weak.clone();
+        let view = div()
+            .id("keyterm-root")
+            .size_full()
+            .flex()
+            .bg(gpui::rgb(0x0b_0f_17))
+            .text_color(gpui::rgb(0xd7_dc_e5))
+            .font_family("SF Pro Text")
+            .track_focus(&self.focus_handle)
+            .on_key_down(move |event, _window, cx| {
+                let _ = update_root(&weak, cx, |view, window, cx| {
+                    view.handle_shortcuts(event, window, cx);
+                });
+            })
+            .child(self.sidebar(window, cx))
+            .child(
+                div()
+                    .id("keyterm-main")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .child(self.hosts(window, cx))
+                    .child(self.terminal(window, cx))
+                    .child(self.sftp(window, cx)),
+            );
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(view)
+            .child(self.footer(window, cx))
+            .child(self.dialogs(window, cx))
+    }
+}
+
+fn cmd(m: &Modifiers) -> bool {
+    if cfg!(target_os = "macos") {
+        m.platform
+    } else {
+        m.control
+    }
+}
+
+fn border_color() -> gpui::Hsla {
+    gpui::hsla(0.58, 0.22, 0.28, 1.0)
+}
+
+fn accent() -> gpui::Hsla {
+    gpui::hsla(0.66, 0.85, 0.62, 1.0)
+}
+
+fn muted() -> gpui::Hsla {
+    gpui::hsla(0.58, 0.14, 0.62, 1.0)
+}
+
+fn danger() -> gpui::Hsla {
+    gpui::hsla(0.0, 0.72, 0.62, 1.0)
+}
+
+fn success() -> gpui::Hsla {
+    gpui::hsla(0.38, 0.65, 0.55, 1.0)
+}

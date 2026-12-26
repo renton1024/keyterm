@@ -2,10 +2,10 @@ use cpui::{IconName, Key, Shortcut, Ui};
 
 use crate::config;
 use crate::embedded::session::SessionStatus;
-use crate::embedded::terminal;
 use crate::embedded::tmux;
 use crate::model::new_id;
 use crate::ssh_config;
+use crate::ui::cpui_terminal as terminal;
 use crate::ui::sftp_panel::SftpPanelAction;
 use crate::ui::terminal_view::TerminalAction;
 use crate::ui::tmux_dialog::{TmuxAction, TmuxFormAction};

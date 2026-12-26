@@ -1,7 +1,7 @@
 use cpui::{Appearance, IconName, Ui};
 
 use crate::config::{AppearanceMode, Settings};
-use crate::embedded::terminal;
+use crate::ui::cpui_terminal as terminal;
 
 use super::Action;
 

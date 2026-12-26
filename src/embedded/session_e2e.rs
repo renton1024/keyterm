@@ -175,6 +175,9 @@ fn drain_events(
 
 #[test]
 fn e2e_password_auth_shell_and_exec() {
+    let _home_guard = crate::embedded::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let home: PathBuf = std::env::temp_dir().join(format!("keyterm-e2e-{}", new_id()));
     std::fs::create_dir_all(&home).expect("temp home");
     let original_home = std::env::var_os("HOME");
@@ -385,6 +388,9 @@ fn start_reconnect_server() -> (u16, tokio::sync::oneshot::Sender<()>) {
 
 #[test]
 fn e2e_auto_reconnect_after_unexpected_drop() {
+    let _home_guard = crate::embedded::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let home: PathBuf = std::env::temp_dir().join(format!("keyterm-reconnect-{}", new_id()));
     std::fs::create_dir_all(&home).expect("temp home");
     let original_home = std::env::var_os("HOME");

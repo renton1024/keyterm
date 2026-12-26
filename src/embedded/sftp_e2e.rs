@@ -212,6 +212,9 @@ fn wait_connected(events: &mpsc::Receiver<SessionEvent>, until: Duration) {
 
 #[test]
 fn e2e_sftp_file_manager_operations() {
+    let _home_guard = crate::embedded::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let base = std::env::temp_dir().join(format!("keyterm-sftp-e2e-{}", new_id()));
     let home = base.join("home");
     let remote_root = base.join("remote");

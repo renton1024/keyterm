@@ -3,7 +3,7 @@ mod i18n;
 mod app;
 mod config;
 mod embedded;
-mod gpui_host;
+mod gpui_ui;
 mod icon;
 mod ipc;
 mod latency;
@@ -11,7 +11,6 @@ mod model;
 mod private_fs;
 mod ssh;
 mod ssh_config;
-mod theme;
 mod ui;
 
 use std::sync::atomic::Ordering;
@@ -19,10 +18,10 @@ use std::time::Duration;
 
 use cpui::{Appearance, FontSpec, Options};
 
-use crate::app::{Launcher, RESTART_FOR_BACKEND};
-use crate::config::{AppearanceMode, RenderBackend};
+use crate::app::Launcher;
+use crate::config::{AppearanceMode, RESTART_FOR_BACKEND, RenderBackend};
 use crate::ipc::{IpcCommand, IpcServer};
-use crate::theme::themes;
+use crate::ui::cpui_theme::{preferred_lang, themes};
 
 fn usage() -> &'static str {
     tr!("Keyterm — 基于 Rust + cpui 的原生 SSH 终端启动器\n\
@@ -122,7 +121,7 @@ fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
         AppearanceMode::Dark => Appearance::Dark,
     };
     let (light, dark) = themes();
-    let locale = i18n::init(settings.language);
+    let locale = i18n::set_resolved(preferred_lang(settings.language)).to_cpui();
     let mut options = Options::new("Keyterm")
         .locale(locale)
         .icon(icon::app_icon())
@@ -138,10 +137,16 @@ fn single_instance_or_forward(query: Option<&str>) -> Result<(), cpui::Error> {
     if let Some(family) = settings.mono_font.family() {
         options = options.mono_font(FontSpec::Name(family.into()));
     }
-    let launcher = Launcher::new(Some(server), query.map(str::to_owned));
     let result = match settings.render_backend {
-        RenderBackend::Gpui => gpui_host::run(options, launcher),
-        RenderBackend::Cpui => cpui::run(options, launcher),
+        RenderBackend::Gpui => {
+            drop(options);
+            gpui_ui::run(Some(server), query.map(str::to_owned));
+            Ok(())
+        }
+        RenderBackend::Cpui => cpui::run(
+            options,
+            Launcher::new(Some(server), query.map(str::to_owned)),
+        ),
     };
     if RESTART_FOR_BACKEND.swap(false, Ordering::AcqRel)
         && let Ok(exe) = std::env::current_exe()

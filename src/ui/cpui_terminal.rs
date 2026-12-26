@@ -1,95 +1,13 @@
-//! 基于 `termwiz` 的终端屏幕绘制：cpui 渲染、选区、历史候选框与按键映射。
+//! CPUI 前端的终端绘制：cpui 画布、历史候选框与按键映射。
 
 use cpui::{Color, Font, Painter, Rect};
 use termwiz::cell::{CellAttributes, Intensity, Underline};
 use termwiz::color::ColorAttribute;
 
-pub use super::termwiz_screen::{MouseEventKind, MouseMode, MouseMods, TerminalScreen};
-
-pub const DEFAULT_FONT_SIZE: f32 = 12.0;
-pub const MIN_FONT_SIZE: f32 = 9.0;
-pub const MAX_FONT_SIZE: f32 = 24.0;
-pub const SCROLLBACK_CAPACITY: usize = 2000;
-pub const TERMINAL_PADDING: f32 = 8.0;
-/// 历史命令候选框最多显示的条数。
-pub const MAX_SUGGESTIONS: usize = 6;
-
-/// 滚轮/捏合缩放的缓动指数。cpui 每个滚轮档位给出约 1.105x 的因子，
-/// 直接应用每档会跳 1.3px；取 0.08 次幂后约 0.1px/档，需要连续滚多档才有明显变化。
-const ZOOM_DAMPING: f32 = 0.08;
-
-/// 行高随字号连续缩放（不取整，避免缩放时出现行高阶梯）；12px 时约 17px。
-pub fn line_height(font_size: f32) -> f32 {
-    (font_size * 1.42).max(font_size + 2.0)
-}
-
-/// 将字号限制到合法区间，仅按 0.01px 抑制浮点噪声，视觉上无级。
-pub fn clamp_font_size(size: f32) -> f32 {
-    if !size.is_finite() {
-        return DEFAULT_FONT_SIZE;
-    }
-    (size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE) * 100.0).round() / 100.0
-}
-
-/// 对缩放因子做缓动后计算连续字号（不取整），供多帧微小滚动增量累加。
-pub fn zoom_font_size_exact(font_size: f32, factor: f32) -> f32 {
-    if !factor.is_finite() || factor <= 0.0 {
-        return font_size;
-    }
-    (font_size * factor.powf(ZOOM_DAMPING)).clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
-}
-
-/// 帧间指数缓动：让目标字号的变化以平滑动画逼近，而不是逐档跳变。
-pub fn smooth_font_size(current: f32, target: f32, dt_secs: f32) -> f32 {
-    const TAU: f32 = 0.065;
-    let dt = dt_secs.clamp(0.0, 0.2);
-    let factor = 1.0 - (-dt / TAU).exp();
-    let next = current + (target - current) * factor;
-    if (target - next).abs() < 0.004 {
-        target
-    } else {
-        next
-    }
-}
-
-/// 终端画布上的字符坐标：跨滚动历史与当前屏幕统一编号。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CellPos {
-    pub row: usize,
-    pub col: usize,
-}
-
-/// 选中区间：起点为起始字符，终点为结束位置之后的列（拖选方向已归一化）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Selection {
-    pub start: CellPos,
-    pub end: CellPos,
-}
-
-impl Selection {
-    pub fn normalized(self) -> (CellPos, CellPos) {
-        if (self.start.row, self.start.col) <= (self.end.row, self.end.col) {
-            (self.start, self.end)
-        } else {
-            (self.end, self.start)
-        }
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.start == self.end
-    }
-
-    /// 返回该行被选中的列区间 `[from, to)`，未选中该行则为 `None`。
-    pub fn columns_for_row(self, row: usize, limit: usize) -> Option<(usize, usize)> {
-        let (lo, hi) = self.normalized();
-        if row < lo.row || row > hi.row {
-            return None;
-        }
-        let from = if row == lo.row { lo.col } else { 0 }.min(limit);
-        let to = if row == hi.row { hi.col } else { limit }.min(limit);
-        (from < to).then_some((from, to))
-    }
-}
+pub use crate::embedded::termwiz_screen::{
+    CellPos, DEFAULT_FONT_SIZE, MouseEventKind, MouseMode, MouseMods, Selection, TERMINAL_PADDING,
+    TerminalScreen, clamp_font_size, line_height, smooth_font_size, zoom_font_size_exact,
+};
 
 const PALETTE: [u32; 16] = [
     0x2b_3240,  // 0 black
@@ -513,6 +431,7 @@ pub const TERMINAL_KEYS: &[cpui::Key] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::embedded::termwiz_screen::{MAX_FONT_SIZE, MIN_FONT_SIZE};
     use termwiz::color::ColorSpec;
 
     #[test]

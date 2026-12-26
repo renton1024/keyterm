@@ -133,7 +133,9 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             .w(170)
             .changed()
         {
-            let locale = i18n::set(settings.language);
+            let locale =
+                i18n::set_resolved(crate::ui::cpui_theme::preferred_lang(settings.language))
+                    .to_cpui();
             ui.set_locale(locale);
             *action = Action::SaveSettings(settings.clone());
         }
@@ -141,8 +143,8 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
 
     ui.text(tr!("绘制后端")).text_sm().font_medium().muted();
     let backend_options = [
-        (RenderBackend::Gpui, tr!("GPUI（GPU 加速，默认）")),
-        (RenderBackend::Cpui, tr!("CPUI（CPU 绘制）")),
+        (RenderBackend::Gpui, tr!("GPUI（独立原生控件，默认）")),
+        (RenderBackend::Cpui, tr!("CPUI（即时模式 CPU 绘制）")),
     ];
     labeled(ui, tr!("窗口与绘制库"), |ui| {
         if ui
@@ -225,7 +227,7 @@ fn appearance_tab(ui: &mut Ui<'_>, settings: &mut Settings, action: &mut Action)
             }
             ui.text(format!("{:.2} px", settings.terminal_font_size))
                 .text_sm();
-            if settings.terminal_font_size != crate::embedded::terminal::DEFAULT_FONT_SIZE
+            if settings.terminal_font_size != crate::ui::cpui_terminal::DEFAULT_FONT_SIZE
                 && ui
                     .button(tr!("恢复默认"))
                     .icon(IconName::RotateCcw)
@@ -499,7 +501,7 @@ pub(crate) fn to_cpui_scale(mode: TextScaleMode) -> TextScale {
 }
 
 pub(crate) fn reset_font_size(settings: &mut Settings) {
-    settings.terminal_font_size = crate::embedded::terminal::DEFAULT_FONT_SIZE;
+    settings.terminal_font_size = crate::ui::cpui_terminal::DEFAULT_FONT_SIZE;
 }
 
 fn reveal_in_file_manager(path: &str) {

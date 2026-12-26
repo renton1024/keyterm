@@ -31,7 +31,7 @@
 | **是终端，不是文本框** | ANSI 真彩色、2000 行滚动历史、xterm 鼠标上报（`vim` / `tmux` 鼠标模式）、OSC 52 剪贴板写回、OSC 8 超链接点击、拖选复制、`Ctrl` / `⌘` + 滚轮无极平滑缩放、多标签会话、命令历史幽灵提示、tmux 会话切换，以及会话保活与意外断线自动重连。 |
 | **完整 SFTP 侧边文件管理器** | 在终端旁浏览远端目录并查看 POSIX 权限，支持文件与文件夹的上传 / 下载（含目录递归、断点续传、随时取消）、删除、重命名、新建目录，实时显示传输速度与预计剩余时间；随终端当前目录自动同步。 |
 | **细节完全可按喜好定制** | 跟随系统 / 浅色 / 深色外观，UI 与等宽字体可配，五种界面语言（简体中文 / 繁體中文 / English / 日本語 / 한국어），多份命名 JSON 配置，单实例启动还支持命令行直连主机。 |
-| **GPUI 默认，CPUI 随时回退** | 默认由 [GPUI](https://gpui.rs) 提供窗口与 GPU 合成（macOS 用 Metal，其他平台用 WGPU），完整保留 cpui 即时模式前端绘制并通过离屏帧桥接呈现；在「设置 → 外观与字体 → 绘制后端」中可切换 GPUI / CPUI，立即重启窗口生效。 |
+| **两套完全独立的原生前端** | 默认使用 [GPUI](https://gpui.rs) + `gpui-component` 原生控件构建界面，完全不经过 cpui；原有 [cpui](https://github.com/DEEIX-AI/cpui) 即时模式前端作为另一套独立实现保留。两套前端共用无头业务核心（SSH、SFTP、终端仿真、配置、多语言、IPC）。在「设置 → 外观与字体 → 绘制后端」中可切换 GPUI / CPUI，立即重启窗口生效。 |
 
 ## 界面预览
 
@@ -207,8 +207,8 @@ keyterm --version        # 显示版本
 
 | 组件 | 用途 |
 |---|---|
-| [gpui](https://gpui.rs) | 默认 GPU 窗口、合成与事件循环 |
-| [cpui](https://github.com/DEEIX-AI/cpui) | 即时模式 UI 绘制，桥接到 GPUI 或原生窗口运行 |
+| [gpui](https://gpui.rs) + [gpui-component](https://github.com/longbridge/gpui-component) | 默认前端：GPU 窗口、合成与原生控件 |
+| [cpui](https://github.com/DEEIX-AI/cpui) | 备选前端：即时模式 CPU UI 绘制（与 GPUI 完全独立） |
 | [russh](https://github.com/Eugeny/russh) | 纯 Rust SSH 客户端（`ring` 加密后端） |
 | [termwiz](https://github.com/wezterm/wezterm/tree/main/termwiz) | ANSI 转义解析与终端屏幕状态 |
 | [russh-sftp](https://github.com/Eugeny/russh-sftp) | SFTP 子系统与远端文件管理 |

@@ -26,7 +26,7 @@ use super::options::SshOptions;
 use super::port_forward::{self, RemoteForwardTable};
 use super::session_auth;
 use super::sftp::{SftpDownloadRequest, SftpEvent, SftpRequest, SftpUploadRequest};
-use super::terminal::TerminalScreen;
+use super::termwiz_screen::TerminalScreen;
 use super::termwiz_screen::{ClipboardAction, MouseEventKind, MouseMods};
 use super::tmux::{TmuxRequest, TmuxSession};
 
@@ -362,7 +362,7 @@ impl EmbeddedSession {
         }
         let items: Vec<String> = self
             .history
-            .suggestions(&self.input_line, super::terminal::MAX_SUGGESTIONS)
+            .suggestions(&self.input_line, super::termwiz_screen::MAX_SUGGESTIONS)
             .into_iter()
             .map(str::to_string)
             .collect();

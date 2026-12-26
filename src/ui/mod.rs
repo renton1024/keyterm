@@ -1,6 +1,8 @@
 //! 视图层：每个模块只负责渲染一片界面，并通过 `Action` 向上报告用户意图。
 
 pub mod about_dialog;
+pub mod cpui_terminal;
+pub mod cpui_theme;
 pub mod credential_dialog;
 pub mod delete_dialog;
 pub mod editor;
@@ -36,17 +38,7 @@ pub const TMUX_CREATE_DIALOG: &str = "tmux-create";
 pub const TMUX_RENAME_DIALOG: &str = "tmux-rename";
 pub const TMUX_KEYS_DIALOG: &str = "tmux-keys";
 
-/// 左侧树形主机面板的节点标识。
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum TreeKey {
-    All,
-    Favorites,
-    Groups,
-    Recent,
-    Group(String),
-    Ungrouped,
-    Host(String),
-}
+pub use crate::model::TreeKey;
 
 /// 视图层向应用编排层报告的用户意图。
 #[derive(Debug)]

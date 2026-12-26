@@ -47,10 +47,10 @@ pub enum TerminalChoice {
     Xterm,
 }
 
-/// 窗口与绘制后端。`Gpui` 为默认的 GPU 加速后端，`Cpui` 保留原有 CPU 绘制路径。
+/// 两套完全独立的渲染前端。`Gpui` 默认，全部使用 GPUI 原生控件；`Cpui` 保留原有即时模式 CPU 前端。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RenderBackend {
-    /// GPUI 窗口 + GPU 合成（默认），cpui 前端绘制通过离屏帧接入。
+    /// GPUI 原生控件前端（默认），不引用或绘制任何 cpui 界面。
     #[default]
     Gpui,
     /// cpui 原生窗口与 CPU 绘制。
@@ -382,6 +382,10 @@ pub fn merge_hosts(existing: &mut Vec<Host>, incoming: Vec<Host>) -> usize {
     }
     added
 }
+
+/// 设置中切换绘制后端后，退出进程并重新拉起。
+pub static RESTART_FOR_BACKEND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {
