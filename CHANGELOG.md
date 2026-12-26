@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.8.0] - 2026-12-26
+
+### Added
+
+- **render**: build fully independent GPUI and cpui frontends
+
 ## [0.7.0] - 2026-12-26
 
 ### Added
