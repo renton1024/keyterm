@@ -46,6 +46,12 @@ impl SessionManager {
         self.active = Some(self.sessions.len() - 1);
     }
 
+    #[cfg(test)]
+    pub(crate) fn insert_test_session(&mut self, session: EmbeddedSession) {
+        self.sessions.push(session);
+        self.active = Some(self.sessions.len() - 1);
+    }
+
     pub fn close(&mut self, id: &str) {
         if let Some(index) = self.sessions.iter().position(|s| s.id == id) {
             self.sessions[index].disconnect();

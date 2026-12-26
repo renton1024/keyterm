@@ -665,6 +665,10 @@ pub fn show(
                 }
 
                 if let Some(session) = manager.active_mut() {
+                    // cpui 在帧末只要焦点控件的按键里还留着 Tab 就会切换焦点。
+                    // 终端持有焦点时先取走 Tab：有候选框则接受补全，否则透传 \t 给远端 shell，
+                    // 两种情况都不能让焦点离开终端。
+                    let terminal_tab = term.focused() && ui.take_key(Key::Tab);
                     // 候选框可见时：↑↓ 选择、Tab / → 接受当前高亮、Esc 暂时收起。
                     let mut accept_tab = false;
                     let mut accept_right = false;
@@ -682,7 +686,7 @@ pub fn show(
                             session.dismiss_suggestions();
                             skip_escape = true;
                         } else if let Some(suffix) = accept_suffix.as_deref() {
-                            accept_tab = ui.key_pressed_on(&term, Key::Tab);
+                            accept_tab = terminal_tab;
                             accept_right = ui.key_pressed_on(&term, Key::Right);
                             if accept_tab || accept_right {
                                 state.clear_selection();
@@ -722,8 +726,16 @@ pub fn show(
                         }
                     }
                     for &key in terminal::TERMINAL_KEYS {
-                        if (key == Key::Tab && accept_tab)
-                            || (key == Key::Right && accept_right)
+                        if key == Key::Tab {
+                            // 已被 take_key 消费，未用于候选补全时透传给远端 shell 做路径/命令补全。
+                            if terminal_tab && !accept_tab {
+                                state.clear_selection();
+                                session.send_input(b"\t".to_vec());
+                                user_input = true;
+                            }
+                            continue;
+                        }
+                        if (key == Key::Right && accept_right)
                             || (key == Key::Up && skip_up)
                             || (key == Key::Down && skip_down)
                             || (key == Key::Escape && skip_escape)
@@ -786,5 +798,111 @@ pub fn show(
             TerminalAction::None
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cpui::{App, Context, FocusVia, Offscreen, Theme};
+
+    use crate::embedded::session::{Control, ControlReceiver, EmbeddedSession};
+    use crate::model::Host;
+
+    use super::*;
+
+    struct TabApp {
+        manager: SessionManager,
+        view: TerminalViewState,
+    }
+
+    impl App for TabApp {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().children(|ui| {
+                show(ui, &mut self.manager, &mut self.view, 12.0, true);
+                // 终端画布之后放一个可聚焦控件，若 Tab 未被消费焦点就会跳到它。
+                ui.button("next stop");
+            });
+        }
+    }
+
+    fn frame(ctx: &mut Context, target: &mut Offscreen, app: &mut TabApp) -> bool {
+        ctx.frame(target, app).ime
+    }
+
+    fn setup(history: &[&str], typed: &str) -> (Context, Offscreen, TabApp, ControlReceiver) {
+        let mut target = Offscreen::new(800.0, 600.0, 1.0).unwrap();
+        let mut theme = Theme::light();
+        theme.motion = 0.0;
+        let ctx = Context::new(theme);
+        let host = Host {
+            host: "example".into(),
+            user: "me".into(),
+            ..Host::default()
+        };
+        let (session, control) = EmbeddedSession::for_ui_test(host, history, typed);
+        let mut manager = SessionManager::new();
+        manager.insert_test_session(session);
+        let mut app = TabApp {
+            manager,
+            view: TerminalViewState::default(),
+        };
+        let mut ctx = ctx;
+        ctx.inspect_focus(true);
+        for _ in 0..3 {
+            frame(&mut ctx, &mut target, &mut app);
+        }
+        (ctx, target, app, control)
+    }
+
+    fn press_tab(ctx: &mut Context, target: &mut Offscreen, app: &mut TabApp) -> bool {
+        ctx.input.keys.push(Key::Tab);
+        let mut ime = false;
+        for _ in 0..3 {
+            ime = frame(ctx, target, app);
+        }
+        ime
+    }
+
+    fn next_stdin(control: &mut ControlReceiver) -> Vec<u8> {
+        while let Ok(msg) = control.try_recv() {
+            if let Control::Stdin(bytes) = msg {
+                return bytes;
+            }
+        }
+        panic!("expected stdin control");
+    }
+
+    #[test]
+    fn tab_accepts_suggestion_without_moving_focus() {
+        let (mut ctx, mut target, mut app, mut control) = setup(&["git status"], "git sta");
+        assert!(
+            ctx.focus_history().iter().any(|c| c.via == FocusVia::Other),
+            "terminal canvas was not focused"
+        );
+
+        assert!(
+            press_tab(&mut ctx, &mut target, &mut app),
+            "focus left terminal"
+        );
+        assert!(
+            !ctx.focus_history().iter().any(|c| c.via == FocusVia::Tab),
+            "Tab moved focus out of terminal"
+        );
+        assert_eq!(next_stdin(&mut control), b"tus");
+    }
+
+    #[test]
+    fn tab_passes_through_to_shell_without_moving_focus() {
+        let (mut ctx, mut target, mut app, mut control) = setup(&[], "ls ");
+
+        assert!(
+            press_tab(&mut ctx, &mut target, &mut app),
+            "focus left terminal"
+        );
+        assert!(
+            !ctx.focus_history().iter().any(|c| c.via == FocusVia::Tab),
+            "Tab moved focus out of terminal"
+        );
+        assert_eq!(next_stdin(&mut control), b"\t");
     }
 }

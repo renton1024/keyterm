@@ -180,6 +180,53 @@ pub struct EmbeddedSession {
 }
 
 impl EmbeddedSession {
+    /// 构造一个仅用于 UI 测试的已连接会话，不启动后台 SSH 任务。
+    #[cfg(test)]
+    pub(crate) fn for_ui_test(
+        host: Host,
+        history: &[&str],
+        typed: &str,
+    ) -> (Self, ControlReceiver) {
+        let (control, rx) = tokio_mpsc::unbounded_channel();
+        let (sftp_tx, _) = tokio_mpsc::unbounded_channel();
+        let (tmux_tx, _) = tokio_mpsc::unbounded_channel();
+        let (_, events) = mpsc::channel();
+        let mut screen = TerminalScreen::new(24, 80);
+        screen.process(format!("$ {typed}").as_bytes());
+        let mut store = HistoryStore::new();
+        store.merge(history.iter().copied());
+        let session = Self {
+            id: "test-session".into(),
+            host,
+            status: SessionStatus::Connected,
+            screen,
+            events,
+            control,
+            sftp_tx,
+            sftp_events: Vec::new(),
+            sftp_cancel: Arc::new(AtomicBool::new(false)),
+            clipboard_writes: Vec::new(),
+            clipboard_queries: 0,
+            remote_cwd: None,
+            cwd_filter: CwdFilter::default(),
+            cwd_probe_until: None,
+            tmux_tx,
+            tmux_sessions: None,
+            tmux_error: None,
+            tmux_rename_result: None,
+            prompt: None,
+            banner: None,
+            revision: 0,
+            history: store,
+            prompt_prefix: Some("$ ".into()),
+            input_line: typed.into(),
+            awaiting_prompt: false,
+            suggestion_index: 0,
+            suggestions_dismissed: false,
+        };
+        (session, rx)
+    }
+
     pub fn send_input(&mut self, bytes: Vec<u8>) {
         if bytes.is_empty() {
             return;
