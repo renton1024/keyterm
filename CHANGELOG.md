@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- **ssh**: support jump hosts, port forwarding and extra args in embedded mode
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
