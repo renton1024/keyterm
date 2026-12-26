@@ -2,7 +2,7 @@
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
-use gpui::{Context, MouseButton, Window, div};
+use gpui::{Context, Window, div};
 use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::model::Host;
@@ -52,10 +52,6 @@ impl RootView {
                     ),
             );
 
-        if let Some(host) = selected {
-            col = col.child(self.host_detail(host, window, cx));
-        }
-
         let mut list = div()
             .id("gpu-host-list")
             .flex_1()
@@ -71,8 +67,7 @@ impl RootView {
             let fav_id = id.clone();
             let weak_open = self.weak.clone();
             let connect_host = host.clone();
-            let weak_sel = self.weak.clone();
-            let sel_id = id.clone();
+            let click_key = format!("host:{id}");
             let address = format!("{}@{}:{}", host.user, host.host, host.port);
             let group = if host.group.trim().is_empty() {
                 crate::tr!("未分组").to_string()
@@ -116,20 +111,19 @@ impl RootView {
                     gpui::rgb(0x11_17_24).into()
                 })
                 .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                    if event.click_count >= 2 {
-                        let host = connect_host.clone();
-                        let _ = super::update_root(&weak_open, cx, move |view, _window, cx| {
+                .on_click(move |event, _window, cx| {
+                    let host = connect_host.clone();
+                    let key = click_key.clone();
+                    let sel_id = id.clone();
+                    let native = event.click_count();
+                    let _ = super::update_root(&weak_open, cx, move |view, _window, cx| {
+                        let double = super::is_double_click(&mut view.last_host_click, key, native);
+                        view.model.tree_selected = Some(crate::model::TreeKey::Host(sel_id));
+                        if double {
                             view.model.begin_connect(host);
-                            cx.notify();
-                        });
-                    } else {
-                        let id = sel_id.clone();
-                        let _ = super::update_root(&weak_sel, cx, move |view, _window, cx| {
-                            view.model.tree_selected = Some(crate::model::TreeKey::Host(id));
-                            cx.notify();
-                        });
-                    }
+                        }
+                        cx.notify();
+                    });
                 })
                 .child(
                     div()
@@ -193,6 +187,10 @@ impl RootView {
                     .child(crate::tr!("没有匹配的主机，双击左侧新增或搜索")),
             );
         }
+        // 详情卡片置于列表下方：选中主机时列表行不会位移，双击落点保持稳定。
+        if let Some(host) = selected {
+            col = col.child(self.host_detail(host, window, cx));
+        }
         col.child(list)
     }
 
@@ -217,6 +215,7 @@ impl RootView {
         };
         div()
             .id("gpu-host-detail")
+            .flex_shrink_0()
             .mx_4()
             .mt_2()
             .p_4()

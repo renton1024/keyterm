@@ -2,7 +2,7 @@
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
-use gpui::{Context, MouseButton, MouseDownEvent, Window, div, px};
+use gpui::{Context, Window, div, px};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
@@ -253,35 +253,37 @@ impl RootView {
             .rounded_md()
             .text_sm()
             .cursor_pointer()
-            .on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, _window, cx| {
-                    let key = key.clone();
-                    let double_click = event.click_count >= 2;
-                    let _ = super::update_root(&weak, cx, move |view, _window, cx| {
-                        if expandable {
-                            if !view.model.tree_expanded.insert(key.clone()) {
-                                view.model.tree_expanded.remove(&key);
-                            }
-                        } else {
-                            view.model.tree_selected = Some(key.clone());
-                            if let TreeKey::Host(id) = &key
-                                && double_click
-                                && let Some(host) = view
-                                    .model
-                                    .config
-                                    .hosts
-                                    .iter()
-                                    .find(|h| &h.id == id)
-                                    .cloned()
-                            {
-                                view.model.begin_connect(host);
-                            }
+            .on_click(move |event, _window, cx| {
+                let key = key.clone();
+                let native = event.click_count();
+                let _ = super::update_root(&weak, cx, move |view, _window, cx| {
+                    if expandable {
+                        if !view.model.tree_expanded.insert(key.clone()) {
+                            view.model.tree_expanded.remove(&key);
                         }
-                        cx.notify();
-                    });
-                },
-            )
+                    } else {
+                        let double = super::is_double_click(
+                            &mut view.last_host_click,
+                            format!("tree:{key:?}"),
+                            native,
+                        );
+                        view.model.tree_selected = Some(key.clone());
+                        if let TreeKey::Host(id) = &key
+                            && double
+                            && let Some(host) = view
+                                .model
+                                .config
+                                .hosts
+                                .iter()
+                                .find(|h| &h.id == id)
+                                .cloned()
+                        {
+                            view.model.begin_connect(host);
+                        }
+                    }
+                    cx.notify();
+                });
+            })
             .child(
                 div()
                     .flex()

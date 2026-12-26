@@ -13,7 +13,7 @@ mod terminal;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Focusable,
@@ -123,6 +123,8 @@ pub struct RootView {
     pub credential_inputs: CredentialInputs,
     pub tmux_input: Entity<gpui_kit::component::input::InputState>,
     pub choice_selects: [select::ChoiceState; 5],
+    /// 记录上一次点击的主机行，用于点击计数因重绘丢失时兜底识别双击。
+    pub last_host_click: Option<(String, Instant)>,
 }
 
 pub struct EditorInputs {
@@ -221,6 +223,7 @@ impl RootView {
             credential_inputs,
             tmux_input,
             choice_selects,
+            last_host_click: None,
         }
     }
 
@@ -370,6 +373,13 @@ impl RootView {
             cx.notify();
             return true;
         }
+        if k.key == "enter" && !self.model.terminal_open {
+            if let Some(host) = self.model.selected_host() {
+                self.model.begin_connect(host);
+            }
+            cx.notify();
+            return true;
+        }
         false
     }
 }
@@ -419,6 +429,25 @@ impl Render for RootView {
     }
 }
 
+/// 结合平台点击计数与短时间内的重复点击判定双击，避免界面重绘导致 clickCount 丢失。
+pub(crate) fn is_double_click(
+    last: &mut Option<(String, Instant)>,
+    key: String,
+    native_click_count: usize,
+) -> bool {
+    let now = Instant::now();
+    let double = native_click_count >= 2
+        || last.as_ref().is_some_and(|(prev, at)| {
+            prev == &key && now.duration_since(*at) <= Duration::from_millis(450)
+        });
+    if double {
+        *last = None;
+    } else {
+        *last = Some((key, now));
+    }
+    double
+}
+
 fn cmd(m: &Modifiers) -> bool {
     if cfg!(target_os = "macos") {
         m.platform
@@ -445,4 +474,24 @@ fn danger(cx: &App) -> gpui::Hsla {
 
 fn success(cx: &App) -> gpui::Hsla {
     cx.theme().colors.success
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_double_click;
+
+    #[test]
+    fn double_click_by_native_count_or_repeat_within_window() {
+        let mut last = None;
+        assert!(!is_double_click(&mut last, "host:a".into(), 1));
+        assert!(is_double_click(&mut last, "host:a".into(), 1));
+        assert!(last.is_none());
+
+        assert!(!is_double_click(&mut last, "tree:Host(\"a\")".into(), 1));
+        assert!(is_double_click(&mut last, "tree:Host(\"a\")".into(), 2));
+
+        assert!(!is_double_click(&mut last, "host:b".into(), 1));
+        assert!(!is_double_click(&mut last, "host:a".into(), 1));
+        assert!(is_double_click(&mut last, "host:b".into(), 2));
+    }
 }
