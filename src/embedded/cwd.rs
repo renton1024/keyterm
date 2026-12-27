@@ -4,15 +4,10 @@
 //! `OSC 7;file://<path>`；在回显期间暂不向终端屏幕写入输出，收到 OSC 后恢复，
 //! 既不污染终端画面，也不修改用户的 shell 环境。
 
-use std::time::Instant;
-
 const OSC_PREFIX: &[u8] = b"\x1b]7;file://";
 
 /// 向 shell 查询一次当前目录；兼容 bash / zsh / fish / sh 等 POSIX shell。
 pub const CWD_PROBE: &str = r#"printf '\033]7;file://%s\007' "$PWD""#;
-
-/// 查询超时：不支持 `printf` 或输出被吞掉时，避免一直挂起终端输出。
-pub const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// 跨数据包剥离 OSC 7 序列与回显的流式过滤器。
 #[derive(Default)]
@@ -160,18 +155,6 @@ fn hex_pair(hi: u8, lo: u8) -> Option<u8> {
         _ => None,
     };
     Some((hex(hi)? << 4) | hex(lo)?)
-}
-
-/// 判断一次目录查询是否仍在等待 OSC 7 响应；超时后自动结束等待。
-pub fn probe_active(deadline: &mut Option<Instant>) -> bool {
-    let Some(started) = *deadline else {
-        return false;
-    };
-    if started.elapsed() < PROBE_TIMEOUT {
-        return true;
-    }
-    *deadline = None;
-    false
 }
 
 #[cfg(test)]

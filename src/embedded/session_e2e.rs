@@ -32,6 +32,10 @@ impl russh::server::Server for TestServer {
 impl Handler for TestServer {
     type Error = russh::Error;
 
+    async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
+        Ok(Some("WELCOME-BANNER\r\n".into()))
+    }
+
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
         if user == "tester" && password == "s3cret" {
             Ok(Auth::Accept)
@@ -71,7 +75,7 @@ impl Handler for TestServer {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         let _ = session.channel_success(channel);
-        session.data(channel, b"E2E-SHELL-READY\r\n".to_vec())?;
+        session.data(channel, b"MOTD-WELCOME\r\nE2E-SHELL-READY\r\n".to_vec())?;
         Ok(())
     }
 
@@ -239,6 +243,90 @@ fn e2e_password_auth_shell_and_exec() {
         }
     }
     assert!(echoed.contains("ECHO:hello"), "missing echo: {echoed}");
+
+    let _ = session.control.send(Control::Disconnect);
+    drop(runtime);
+    let _ = stop_server.send(());
+    match original_home {
+        Some(value) => unsafe { std::env::set_var("HOME", value) },
+        None => unsafe { std::env::remove_var("HOME") },
+    }
+    match original_userprofile {
+        Some(value) => unsafe { std::env::set_var("USERPROFILE", value) },
+        None => unsafe { std::env::remove_var("USERPROFILE") },
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// 服务端 pre-auth Banner 与登录后 MOTD 都必须经终端屏幕呈现给用户。
+#[test]
+fn e2e_auth_banner_and_motd_are_displayed() {
+    let _home_guard = crate::embedded::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let home: PathBuf = std::env::temp_dir().join(format!("keyterm-e2e-{}", new_id()));
+    std::fs::create_dir_all(&home).expect("temp home");
+    let original_home = std::env::var_os("HOME");
+    let original_userprofile = std::env::var_os("USERPROFILE");
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+    }
+
+    let (port, stop_server) = start_test_server();
+    let host = Host {
+        id: "e2e-welcome".into(),
+        name: "local-welcome".into(),
+        host: "127.0.0.1".into(),
+        port,
+        user: "tester".into(),
+        ..Default::default()
+    };
+    let options = SessionOptions {
+        connect_timeout: 5,
+        rows: 24,
+        cols: 80,
+        history: HistoryStore::default(),
+        fetch_remote_history: false,
+        credentials: Credentials {
+            password: Some("s3cret".into()),
+            passphrase: None,
+        },
+        auto_reconnect: false,
+    };
+    let (mut session, runtime) = spawn(host, options);
+    // 模拟两套前端在连接建立时立刻触发的当前目录探测，不能吞掉欢迎词。
+    session.probe_cwd();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut saw_banner = false;
+    while Instant::now() < deadline {
+        session.drain_events();
+        if session.banner.is_some() {
+            saw_banner = true;
+        }
+        if let Some(prompt) = session.prompt.take() {
+            match prompt.prompt {
+                AuthPrompt::HostKey { .. } => prompt.answer(vec!["trust".into()]),
+                AuthPrompt::Password { .. } => prompt.answer(vec!["s3cret".into()]),
+                AuthPrompt::KeyboardInteractive { .. } => prompt.answer(vec!["s3cret".into()]),
+            }
+        }
+        let text = session.screen.plain_text();
+        if saw_banner && text.contains("WELCOME-BANNER") && text.contains("MOTD-WELCOME") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let text = session.screen.plain_text();
+    assert!(saw_banner, "server auth banner was not received");
+    assert!(
+        text.contains("WELCOME-BANNER"),
+        "auth banner was not rendered: {text}"
+    );
+    assert!(
+        text.contains("MOTD-WELCOME"),
+        "post-login MOTD was not rendered: {text}"
+    );
 
     let _ = session.control.send(Control::Disconnect);
     drop(runtime);

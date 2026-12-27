@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::{self, Config, ConnectionMode, Settings};
 use crate::embedded::history::{HistorySource, HistoryStore, load_local_histories};
-use crate::embedded::session::{self, AuthPrompt, Control, SessionStatus};
+use crate::embedded::session::{AuthPrompt, Control, SessionStatus};
 use crate::embedded::sftp::{RemoteEntry, SftpEvent, TransferKind};
 use crate::embedded::termwiz_screen::{Selection, clamp_font_size};
 use crate::embedded::tmux::{self, TmuxRequest};
@@ -967,8 +967,24 @@ impl Model {
         if self.latency.has_pending() {
             redraw = true;
         }
+        let was_connected: Vec<(String, bool)> = self
+            .sessions
+            .sessions
+            .iter()
+            .map(|s| (s.id.clone(), s.status == SessionStatus::Connected))
+            .collect();
         if self.sessions.drain_all() {
             redraw = true;
+        }
+        for (id, was) in was_connected {
+            if !was
+                && self.sftp.open
+                && self.sftp.session_id.as_deref() == Some(id.as_str())
+                && let Some(session) = self.sessions.sessions.iter_mut().find(|s| s.id == id)
+                && session.status == SessionStatus::Connected
+            {
+                session.start_sftp_list(self.sftp.current_dir.clone());
+            }
         }
         if self.terminal.font_dirty
             && self
@@ -983,38 +999,9 @@ impl Model {
 
         let mut sftp_events = Vec::new();
         for session in self.sessions.sessions.iter_mut() {
-            while let Ok(event) = session.events.try_recv() {
-                redraw = true;
-                match event {
-                    session::SessionEvent::Status(status) => {
-                        if matches!(status, SessionStatus::Connected)
-                            && self.sftp.open
-                            && self.sftp.session_id.as_deref() == Some(session.id.as_str())
-                        {
-                            session.start_sftp_list(self.sftp.current_dir.clone());
-                        }
-                        session.status = status;
-                    }
-                    session::SessionEvent::Output(bytes) => {
-                        session.screen.process(&bytes);
-                    }
-                    session::SessionEvent::Prompt(prompt) => session.prompt = Some(prompt),
-                    session::SessionEvent::Banner(banner) => session.banner = Some(banner),
-                    session::SessionEvent::History(items) => session.history.merge(items),
-                    session::SessionEvent::Sftp(event) => {
-                        sftp_events.push((session.id.clone(), event));
-                    }
-                    session::SessionEvent::TmuxList(result) => match result {
-                        Ok(list) => {
-                            session.tmux_sessions = Some(list);
-                            session.tmux_error = None;
-                        }
-                        Err(err) => session.tmux_error = Some(err),
-                    },
-                    session::SessionEvent::TmuxRename(result) => {
-                        session.tmux_rename_result = Some(result);
-                    }
-                }
+            // drain_all() 已把后台事件同步到会话状态与终端屏幕，这里只消费 SFTP 事件。
+            for event in std::mem::take(&mut session.sftp_events) {
+                sftp_events.push((session.id.clone(), event));
             }
             for text in session.clipboard_writes.drain(..) {
                 clipboard_write(&text);

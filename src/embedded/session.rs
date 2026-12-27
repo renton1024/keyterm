@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use russh::ChannelOpenFailure;
 use russh::client::{self, ChannelOpenHandle, Handle, Msg};
@@ -156,8 +156,6 @@ pub struct EmbeddedSession {
     /// 远端 shell 当前工作目录（由 OSC 7 上报）。
     pub remote_cwd: Option<String>,
     cwd_filter: CwdFilter,
-    /// 查询当前目录时暂时屏蔽回显，收到 OSC 7 或超时后恢复。
-    cwd_probe_until: Option<Instant>,
     pub tmux_tx: tokio_mpsc::UnboundedSender<TmuxRequest>,
     pub tmux_sessions: Option<Vec<TmuxSession>>,
     pub tmux_error: Option<String>,
@@ -209,7 +207,6 @@ impl EmbeddedSession {
             clipboard_queries: 0,
             remote_cwd: None,
             cwd_filter: CwdFilter::default(),
-            cwd_probe_until: None,
             tmux_tx,
             tmux_sessions: None,
             tmux_error: None,
@@ -321,10 +318,12 @@ impl EmbeddedSession {
         true
     }
 
-    /// 主动向 shell 查询一次当前目录，并屏蔽本次命令的回显。
+    /// 主动向 shell 查询一次当前目录；CwdFilter 只剥离探测回显与 OSC 7，
+    /// 不影响登录时服务器打印的欢迎词 / MOTD。
     pub fn probe_cwd(&mut self) {
-        self.cwd_probe_until = Some(Instant::now());
-        self.send_command(cwd::CWD_PROBE);
+        if self.status == SessionStatus::Connected {
+            self.send_command(cwd::CWD_PROBE);
+        }
     }
 
     /// 发送一条完整的远端命令（不写入本地命令历史、不干扰候选提示）。
@@ -427,14 +426,8 @@ impl EmbeddedSession {
                     let (filtered, cwd) = self.cwd_filter.feed(&bytes);
                     if let Some(cwd) = cwd {
                         self.remote_cwd = Some(cwd);
-                        self.cwd_probe_until = None;
-                        // 含 OSC 的包往往还混有 ZLE 回显与重绘，整包丢弃；随后的提示符会照常显示。
-                        continue;
                     }
-                    // 查询目录期间丢弃 ZLE / PTY 回显，只保留 OSC 之后的提示符。
-                    if cwd::probe_active(&mut self.cwd_probe_until) {
-                        continue;
-                    }
+                    // 只剥离 CWD 探测的回显与 OSC 7；欢迎词、MOTD 等其余输出照常显示。
                     if !filtered.is_empty() {
                         self.screen.process(&filtered);
                         for action in self.screen.take_clipboard_actions() {
@@ -447,7 +440,16 @@ impl EmbeddedSession {
                     }
                 }
                 SessionEvent::Prompt(prompt) => self.prompt = Some(prompt),
-                SessionEvent::Banner(banner) => self.banner = Some(banner),
+                SessionEvent::Banner(banner) => {
+                    // SSH 认证前横幅（sshd Banner / PAM 欢迎信息）不会经过 PTY，
+                    // 需要直接写入终端屏幕，否则用户看不到服务器的欢迎词。
+                    self.banner = Some(banner.clone());
+                    let mut text = banner.replace("\r\n", "\n").replace('\n', "\r\n");
+                    if !text.is_empty() && !text.ends_with("\r\n") {
+                        text.push_str("\r\n");
+                    }
+                    self.screen.process(text.as_bytes());
+                }
                 SessionEvent::History(lines) => self.history.merge(lines),
                 SessionEvent::Sftp(event) => {
                     match &event {
@@ -665,7 +667,6 @@ pub fn spawn(host: Host, options: SessionOptions) -> (EmbeddedSession, tokio::ru
         clipboard_queries: 0,
         remote_cwd: None,
         cwd_filter: CwdFilter::default(),
-        cwd_probe_until: None,
         tmux_tx,
         tmux_sessions: None,
         tmux_error: None,
