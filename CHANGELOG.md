@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.12.0] - 2026-12-27
+
+### Added
+
+- **gpui**: add host key confirmation and auth prompt dialogs
+
 ## [0.11.1] - 2026-12-27
 
 ### Fixed
