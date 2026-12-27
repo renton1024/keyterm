@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.11.0] - 2026-12-27
+
+### Added
+
+- **gpui**: add pronounced spring and staggered UI animations
+
 ## [0.10.0] - 2026-12-27
 
 ### Added
