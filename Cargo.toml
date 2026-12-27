@@ -48,6 +48,8 @@ base64 = "0.22"
 gpui_platform_web = { path = "vendor/gpui_platform_web" }
 
 [dev-dependencies]
+# 仅用于 GPUI 事件分发的回归测试（主 crate 通过 gpui-kit 统一引入 gpui）
+gpui = { version = "=0.3.0", features = ["test-support"] }
 rand = { version = "0.10", features = ["thread_rng"] }
 tokio = { version = "1", features = ["process"] }
 

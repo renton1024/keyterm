@@ -153,19 +153,14 @@ impl RootView {
                             .cursor_pointer()
                             .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                                 let id = tab_id.clone();
-                                let _ =
-                                    super::update_root(&weak_tab, cx, move |view, _window, cx| {
-                                        if let Some(pos) = view
-                                            .model
-                                            .sessions
-                                            .sessions
-                                            .iter()
-                                            .position(|s| s.id == id)
-                                        {
-                                            view.model.sessions.active = Some(pos);
-                                            cx.notify();
-                                        }
-                                    });
+                                super::update_root(&weak_tab, cx, move |view, _window, cx| {
+                                    if let Some(pos) =
+                                        view.model.sessions.sessions.iter().position(|s| s.id == id)
+                                    {
+                                        view.model.sessions.active = Some(pos);
+                                        cx.notify();
+                                    }
+                                });
                             })
                             .child(label)
                     })),
@@ -177,7 +172,7 @@ impl RootView {
                     .label("×")
                     .tooltip(crate::tr!("关闭当前终端会话"))
                     .on_click(move |_, _window, cx| {
-                        let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                        super::update_root(&weak, cx, |view, _window, cx| {
                             view.model.close_active_session();
                             cx.notify();
                         });
@@ -220,7 +215,7 @@ impl RootView {
                             .compact()
                             .label(crate::tr!("恢复终端默认字号"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_zoom, cx, |view, _window, cx| {
+                                super::update_root(&weak_zoom, cx, |view, _window, cx| {
                                     view.model.terminal.target_font_size =
                                         crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
                                     view.model.terminal.font_dirty = true;
@@ -339,7 +334,7 @@ impl RootView {
             .cursor_pointer()
             .on_key_down(move |event: &KeyDownEvent, _window, cx| {
                 let keystroke = event.keystroke.clone();
-                let _ = super::update_root(&weak_key, cx, move |view, window, cx| {
+                super::update_root(&weak_key, cx, move |view, window, cx| {
                     view.handle_terminal_key(&keystroke, window, cx);
                 });
             })
@@ -349,7 +344,7 @@ impl RootView {
                     let position = event.position;
                     let click_count = event.click_count;
                     let modifiers = event.modifiers;
-                    let _ = super::update_root(&weak_down, cx, move |view, window, cx| {
+                    super::update_root(&weak_down, cx, move |view, window, cx| {
                         view.handle_terminal_mouse(
                             position,
                             click_count,
@@ -366,7 +361,7 @@ impl RootView {
                 move |event: &MouseUpEvent, _window, cx| {
                     let position = event.position;
                     let modifiers = event.modifiers;
-                    let _ = super::update_root(&weak_up, cx, move |view, window, cx| {
+                    super::update_root(&weak_up, cx, move |view, window, cx| {
                         view.handle_terminal_mouse(position, 1, modifiers, false, window, cx);
                     });
                 },
@@ -376,7 +371,7 @@ impl RootView {
                     let position = event.position;
                     let modifiers = event.modifiers;
                     let pressed = event.pressed_button == Some(MouseButton::Left);
-                    let _ = super::update_root(&weak_move, cx, move |view, window, cx| {
+                    super::update_root(&weak_move, cx, move |view, window, cx| {
                         view.handle_terminal_move(position, modifiers, pressed, window, cx);
                     });
                 }
@@ -384,7 +379,7 @@ impl RootView {
             .on_scroll(move |event: &ScrollEvent, _window, cx| {
                 let delta = event.delta;
                 let modifiers = event.modifiers;
-                let _ = super::update_root(&weak_scroll, cx, move |view, window, cx| {
+                super::update_root(&weak_scroll, cx, move |view, window, cx| {
                     view.handle_terminal_scroll(delta, modifiers, window, cx);
                 });
             })

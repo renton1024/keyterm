@@ -16,9 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Focusable,
-    KeyDownEvent, Modifiers, Render, SharedString, WeakEntity, Window, WindowOptions, div, px,
-    size,
+    AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Focusable, Modifiers,
+    Render, SharedString, WeakEntity, Window, WindowOptions, div, px, size,
 };
 use gpui_kit::component::{ActiveTheme as _, Root, Theme};
 
@@ -31,18 +30,28 @@ pub use self::model::{Dialog, EditorFields, Model, Notice, SettingsTab, SftpInpu
 static MAIN_WINDOW: Mutex<Option<AnyWindowHandle>> = Mutex::new(None);
 
 /// 在事件回调中更新 RootView，同时提供 `&mut Window` 与 `Context<RootView>`。
-pub(crate) fn update_root<R>(
-    weak: &WeakEntity<RootView>,
+///
+/// GPUI 分发输入事件时会把当前窗口从 `App` 中取出并压入 `window_update_stack`，
+/// 因此在 `on_click` / `on_key_down` 等回调里同步调用 `MAIN_WINDOW.update(cx, ...)`
+/// 会失败（"window not found"），导致所有按钮静默失效。
+/// 用 `cx.defer` 推迟到当前 effect 周期结束、窗口归还 `App` 后再执行。
+pub(crate) fn update_root<T: 'static>(
+    weak: &WeakEntity<T>,
     cx: &mut App,
-    f: impl FnOnce(&mut RootView, &mut Window, &mut Context<RootView>) -> R,
-) -> Option<R> {
-    let handle = *MAIN_WINDOW.lock().ok()?.as_ref()?;
-    handle
-        .update(cx, |_, window, cx| {
-            weak.update(cx, |view, cx| f(view, window, cx))
-        })
-        .ok()?
-        .ok()
+    f: impl FnOnce(&mut T, &mut Window, &mut Context<T>) + 'static,
+) {
+    let weak = weak.clone();
+    cx.defer(move |cx| {
+        let Some(handle) = MAIN_WINDOW.lock().ok().and_then(|slot| *slot) else {
+            eprintln!("[keyterm] update_root: main window handle missing");
+            return;
+        };
+        if let Err(err) = handle.update(cx, |_, window, cx| {
+            let _ = weak.update(cx, |view, cx| f(view, window, cx));
+        }) {
+            eprintln!("[keyterm] update_root: {err:#}");
+        }
+    });
 }
 
 /// 启动独立的 GPUI 前端。
@@ -302,11 +311,10 @@ impl RootView {
 
     fn handle_shortcuts(
         &mut self,
-        event: &KeyDownEvent,
+        k: &gpui::Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let k = &event.keystroke;
         let m = k.modifiers;
         if self.model.dialog != Dialog::None {
             if k.key == "escape" {
@@ -402,8 +410,9 @@ impl Render for RootView {
             .font_family("SF Pro Text")
             .track_focus(&self.focus_handle)
             .on_key_down(move |event, _window, cx| {
-                let _ = update_root(&weak, cx, |view, window, cx| {
-                    view.handle_shortcuts(event, window, cx);
+                let keystroke = event.keystroke.clone();
+                update_root(&weak, cx, move |view, window, cx| {
+                    view.handle_shortcuts(&keystroke, window, cx);
                 });
             })
             .child(self.sidebar(window, cx))
@@ -478,7 +487,48 @@ fn success(cx: &App) -> gpui::Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::is_double_click;
+    extern crate gpui as gpui_real;
+    use super::{MAIN_WINDOW, is_double_click, update_root};
+    use gpui_real::{
+        Context, InteractiveElement as _, IntoElement, Render, StatefulInteractiveElement as _,
+        Styled as _, TestAppContext, Window, div, point, px, size,
+    };
+
+    struct ClickTarget {
+        updated: bool,
+    }
+
+    impl Render for ClickTarget {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let weak = cx.weak_entity();
+            div()
+                .id("click-target")
+                .w(px(100.0))
+                .h(px(100.0))
+                .on_click(move |_, _, cx| {
+                    update_root(&weak, cx, |view, _, _| view.updated = true);
+                })
+        }
+    }
+
+    /// 回归测试：GPUI 事件分发期间窗口在 `window_update_stack` 上，
+    /// 同步 `AnyWindowHandle::update` 会失败；`update_root` 必须延迟到
+    /// 窗口归还 App 后才能生效，否则界面上所有按钮都会静默无反应。
+    #[test]
+    fn update_root_applies_changes_from_event_callback() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = cx.add_window_view(|_, _| ClickTarget { updated: false });
+        let handle = cx.update(|window, _| window.window_handle());
+        *MAIN_WINDOW.lock().unwrap() = Some(handle);
+        cx.simulate_resize(size(px(200.0), px(200.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_click(point(px(10.0), px(10.0)), gpui_real::Modifiers::none());
+        assert!(
+            cx.read(|app| view.read(app).updated),
+            "click callback did not update view"
+        );
+        *MAIN_WINDOW.lock().unwrap() = None;
+    }
 
     #[test]
     fn double_click_by_native_count_or_repeat_within_window() {

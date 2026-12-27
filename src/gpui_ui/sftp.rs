@@ -82,7 +82,7 @@ impl RootView {
                             .compact()
                             .label("×")
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                                super::update_root(&weak, cx, |view, _window, cx| {
                                     view.model.sftp.open = false;
                                     cx.notify();
                                 });
@@ -103,7 +103,7 @@ impl RootView {
                             .compact()
                             .label(crate::tr!("跳转"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_go, cx, |view, _window, cx| {
+                                super::update_root(&weak_go, cx, |view, _window, cx| {
                                     let path = view.sftp_path_input.read(cx).value().to_string();
                                     view.model.sftp.current_dir = path.clone();
                                     if let Some(session) = view.model.sessions.active_mut() {
@@ -134,7 +134,7 @@ impl RootView {
                         .compact()
                         .label(crate::tr!("上传"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_upload, cx, |view, _window, cx| {
+                            super::update_root(&weak_upload, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::SftpFilePicker(false);
                                 cx.notify();
                             });
@@ -145,7 +145,7 @@ impl RootView {
                         .compact()
                         .label(crate::tr!("下载"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_download, cx, |view, _window, cx| {
+                            super::update_root(&weak_download, cx, |view, _window, cx| {
                                 let entries = view.model.sftp.selected_entries();
                                 if !entries.is_empty() {
                                     view.model.sftp.pending_download = entries;
@@ -160,7 +160,7 @@ impl RootView {
                         .compact()
                         .label(crate::tr!("新建目录"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_mkdir, cx, |view, window, cx| {
+                            super::update_root(&weak_mkdir, cx, |view, window, cx| {
                                 view.model.sftp.input_text.clear();
                                 view.sftp_inline_input
                                     .update(cx, |i, cx| i.set_value("", window, cx));
@@ -174,7 +174,7 @@ impl RootView {
                         .compact()
                         .label(crate::tr!("重命名"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_rename, cx, |view, window, cx| {
+                            super::update_root(&weak_rename, cx, |view, window, cx| {
                                 if let Some(entry) = view.model.sftp.selected_entry().cloned() {
                                     view.model.sftp.input_text = entry.name.clone();
                                     view.sftp_inline_input.update(cx, |i, cx| {
@@ -192,7 +192,7 @@ impl RootView {
                         .compact()
                         .label(crate::tr!("删除"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_delete, cx, |view, _window, cx| {
+                            super::update_root(&weak_delete, cx, |view, _window, cx| {
                                 let entries = view.model.sftp.selected_entries();
                                 if !entries.is_empty() {
                                     view.model.sftp.pending_delete = entries;
@@ -208,7 +208,7 @@ impl RootView {
                         .compact()
                         .label("↻")
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_sync, cx, |view, _window, cx| {
+                            super::update_root(&weak_sync, cx, |view, _window, cx| {
                                 if let Some(session) = view.model.sessions.active_mut() {
                                     let _ = session.sftp_tx.send(SftpRequest::List {
                                         path: view.model.sftp.current_dir.clone(),
@@ -224,7 +224,7 @@ impl RootView {
                         .compact()
                         .label(crate::tr!("取消"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                            super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                 if let Some(session) = view.model.sessions.active_mut() {
                                     session.cancel_sftp();
                                 }
@@ -267,7 +267,7 @@ impl RootView {
                     .cursor_pointer()
                     .hover(|d| d.bg(gpui::hsla(0.6, 0.18, 0.24, 0.7)))
                     .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
-                        let _ = super::update_root(&weak_parent, cx, |view, _window, cx| {
+                        super::update_root(&weak_parent, cx, |view, _window, cx| {
                             view.model.sftp_list_parent();
                             cx.notify();
                         });
@@ -314,8 +314,9 @@ impl RootView {
                     })
                     .hover(|d| d.bg(gpui::hsla(0.6, 0.18, 0.24, 0.7)))
                     .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                        let _ = super::update_root(&weak_entry, cx, move |view, _window, cx| {
-                            if event.click_count >= 2 {
+                        let click_count = event.click_count;
+                        super::update_root(&weak_entry, cx, move |view, _window, cx| {
+                            if click_count >= 2 {
                                 view.model.sftp_open_selected(row_idx);
                             } else {
                                 view.model.sftp.selected = Some(row_idx);

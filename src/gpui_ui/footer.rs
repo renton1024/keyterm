@@ -63,11 +63,10 @@ impl RootView {
                             .tooltip(crate::tr!("设置与数据"))
                             .label(format!("⚙ {}", crate::tr!("设置与数据")))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_settings, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::Settings;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_settings, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::Settings;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -77,7 +76,7 @@ impl RootView {
                             .tooltip(crate::tr!("切换主题外观"))
                             .label(appearance_label)
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_theme, cx, |view, _window, cx| {
+                                super::update_root(&weak_theme, cx, |view, _window, cx| {
                                     view.model.settings.appearance =
                                         match view.model.settings.appearance {
                                             AppearanceMode::System => AppearanceMode::Light,
@@ -97,7 +96,7 @@ impl RootView {
                             .tooltip(crate::tr!("恢复默认终端字号"))
                             .label(font_label)
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_font, cx, |view, _window, cx| {
+                                super::update_root(&weak_font, cx, |view, _window, cx| {
                                     view.model.terminal.target_font_size =
                                         crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
                                     view.model.terminal.font_dirty = true;
@@ -138,7 +137,7 @@ impl RootView {
                             .tooltip(crate::tr!("tmux 会话管理"))
                             .label("tmux")
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_tmux, cx, |view, _window, cx| {
+                                super::update_root(&weak_tmux, cx, |view, _window, cx| {
                                     if view.model.terminal_open {
                                         view.model.tmux_list();
                                         view.model.dialog = Dialog::TmuxSessions;
@@ -158,7 +157,7 @@ impl RootView {
                             .tooltip(crate::tr!("打开 / 关闭 SFTP 文件管理器"))
                             .label("SFTP")
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_sftp, cx, |view, _window, cx| {
+                                super::update_root(&weak_sftp, cx, |view, _window, cx| {
                                     if view.model.sftp.open {
                                         view.model.sftp.open = false;
                                     } else {
@@ -175,7 +174,7 @@ impl RootView {
                             .tooltip(crate::tr!("关于 Keyterm"))
                             .label(crate::tr!("关于 Keyterm"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_about, cx, |view, _window, cx| {
+                                super::update_root(&weak_about, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::About;
                                     cx.notify();
                                 });

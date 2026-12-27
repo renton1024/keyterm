@@ -52,7 +52,7 @@ impl RootView {
                             .compact()
                             .label(if collapsed { "»" } else { "«" })
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                                super::update_root(&weak, cx, |view, _window, cx| {
                                     view.model.sidebar_collapsed = !view.model.sidebar_collapsed;
                                     cx.notify();
                                 });
@@ -68,7 +68,7 @@ impl RootView {
                         .ghost()
                         .label("+")
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_expand, cx, |view, _window, cx| {
+                            super::update_root(&weak_expand, cx, |view, _window, cx| {
                                 view.model.editor = super::EditorFields::new();
                                 view.model.dialog = super::Dialog::Editor;
                                 cx.notify();
@@ -87,7 +87,7 @@ impl RootView {
                 .child(Input::new(&search).cleanable(true))
                 .on_key_down(move |event, _window, cx| {
                     if event.keystroke.key == "escape" {
-                        let _ = super::update_root(&weak_search, cx, |view, window, cx| {
+                        super::update_root(&weak_search, cx, |view, window, cx| {
                             view.search_input
                                 .update(cx, |i, cx| i.set_value("", window, cx));
                             view.model.query.clear();
@@ -111,7 +111,7 @@ impl RootView {
                     .w_full()
                     .label(crate::tr!("新增主机"))
                     .on_click(move |_, _window, cx| {
-                        let _ = super::update_root(&weak_add, cx, |view, _window, cx| {
+                        super::update_root(&weak_add, cx, |view, _window, cx| {
                             view.model.editor = super::EditorFields::new();
                             view.model.dialog = super::Dialog::Editor;
                             cx.notify();
@@ -256,7 +256,7 @@ impl RootView {
             .on_click(move |event, _window, cx| {
                 let key = key.clone();
                 let native = event.click_count();
-                let _ = super::update_root(&weak, cx, move |view, _window, cx| {
+                super::update_root(&weak, cx, move |view, _window, cx| {
                     if expandable {
                         if !view.model.tree_expanded.insert(key.clone()) {
                             view.model.tree_expanded.remove(&key);

@@ -29,7 +29,7 @@ impl RootView {
             .items_center()
             .justify_center()
             .on_mouse_down(gpui::MouseButton::Left, move |_, _window, cx| {
-                let _ = super::update_root(&weak_close, cx, |view, _window, cx| {
+                super::update_root(&weak_close, cx, |view, _window, cx| {
                     view.model.dialog = Dialog::None;
                     cx.notify();
                 });
@@ -175,19 +175,18 @@ impl RootView {
                             .compact()
                             .label("…")
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_identity, cx, |view, window, cx| {
-                                        let picked = rfd::FileDialog::new()
-                                            .pick_file()
-                                            .map(|p| p.to_string_lossy().into_owned());
-                                        if let Some(path) = picked {
-                                            view.model.editor.identity = path.clone();
-                                            view.editor_inputs
-                                                .identity
-                                                .update(cx, |i, cx| i.set_value(path, window, cx));
-                                            cx.notify();
-                                        }
-                                    });
+                                super::update_root(&weak_identity, cx, |view, window, cx| {
+                                    let picked = rfd::FileDialog::new()
+                                        .pick_file()
+                                        .map(|p| p.to_string_lossy().into_owned());
+                                    if let Some(path) = picked {
+                                        view.model.editor.identity = path.clone();
+                                        view.editor_inputs
+                                            .identity
+                                            .update(cx, |i, cx| i.set_value(path, window, cx));
+                                        cx.notify();
+                                    }
+                                });
                             }),
                     ),
             )
@@ -240,8 +239,9 @@ impl RootView {
                         .label(crate::tr!("收藏主机"))
                         .checked(favorite)
                         .on_click(move |checked, _window, cx| {
-                            let _ = super::update_root(&weak_fav, cx, move |view, _window, cx| {
-                                view.model.editor.favorite = *checked;
+                            let checked = *checked;
+                            super::update_root(&weak_fav, cx, move |view, _window, cx| {
+                                view.model.editor.favorite = checked;
                                 cx.notify();
                             });
                         }),
@@ -253,8 +253,9 @@ impl RootView {
                         ))
                         .checked(remember)
                         .on_click(move |checked, _window, cx| {
-                            let _ = super::update_root(&weak_rem, cx, move |view, _window, cx| {
-                                view.model.editor.remember_password = *checked;
+                            let checked = *checked;
+                            super::update_root(&weak_rem, cx, move |view, _window, cx| {
+                                view.model.editor.remember_password = checked;
                                 cx.notify();
                             });
                         }),
@@ -273,7 +274,7 @@ impl RootView {
                     Button::new("editor-cancel")
                         .label(crate::tr!("取消"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                            super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
                                 cx.notify();
                             });
@@ -284,7 +285,7 @@ impl RootView {
                         .primary()
                         .label(crate::tr!("保存"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                            super::update_root(&weak, cx, |view, _window, cx| {
                                 view.read_editor_inputs(cx);
                                 view.model.save_editor();
                                 cx.notify();
@@ -337,8 +338,9 @@ impl RootView {
                     ))
                     .checked(remember)
                     .on_click(move |checked, _window, cx| {
-                        let _ = super::update_root(&weak_rem, cx, move |view, _window, cx| {
-                            view.model.credential.remember = *checked;
+                        let checked = *checked;
+                        super::update_root(&weak_rem, cx, move |view, _window, cx| {
+                            view.model.credential.remember = checked;
                             cx.notify();
                         });
                     }),
@@ -353,12 +355,11 @@ impl RootView {
                         Button::new("cred-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.credential.clear();
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.credential.clear();
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -366,7 +367,7 @@ impl RootView {
                             .primary()
                             .label(crate::tr!("连接"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                                super::update_root(&weak, cx, |view, _window, cx| {
                                     view.read_credential_inputs(cx);
                                     view.model.submit_credential();
                                     cx.notify();
@@ -407,11 +408,10 @@ impl RootView {
                         Button::new("delete-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -420,11 +420,10 @@ impl RootView {
                             .label(crate::tr!("删除"))
                             .on_click(move |_, _window, cx| {
                                 let id = id.clone();
-                                let _ =
-                                    super::update_root(&weak_ok, cx, move |view, _window, cx| {
-                                        view.model.confirm_delete(id);
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_ok, cx, move |view, _window, cx| {
+                                    view.model.confirm_delete(id);
+                                    cx.notify();
+                                });
                             }),
                     ),
             )
@@ -442,7 +441,7 @@ impl RootView {
                     2 => super::SettingsTab::Terminal,
                     _ => super::SettingsTab::Appearance,
                 };
-                let _ = super::update_root(&weak_tab, cx, move |view, _window, cx| {
+                super::update_root(&weak_tab, cx, move |view, _window, cx| {
                     view.model.settings_tab = target;
                     cx.notify();
                 });
@@ -477,7 +476,7 @@ impl RootView {
                         format!("{zoom:.2}x"),
                         "switch-zoom",
                         move |_, _window, cx| {
-                            let _ = super::update_root(&weak_zoom, cx, |view, _window, cx| {
+                            super::update_root(&weak_zoom, cx, |view, _window, cx| {
                                 let next = (view.model.settings.ui_zoom + 0.1).min(1.5);
                                 view.model.settings.ui_zoom = if next > 1.45 { 1.0 } else { next };
                                 view.model.save_settings();
@@ -503,15 +502,12 @@ impl RootView {
                             .label(crate::tr!("自动探测延迟（启动与每 30 秒刷新）"))
                             .checked(probe)
                             .on_click(move |checked, _window, cx| {
-                                let _ = super::update_root(
-                                    &weak_probe,
-                                    cx,
-                                    move |view, _window, cx| {
-                                        view.model.settings.auto_probe = *checked;
-                                        view.model.save_settings();
-                                        cx.notify();
-                                    },
-                                );
+                                let checked = *checked;
+                                super::update_root(&weak_probe, cx, move |view, _window, cx| {
+                                    view.model.settings.auto_probe = checked;
+                                    view.model.save_settings();
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -521,11 +517,12 @@ impl RootView {
                             ))
                             .checked(reconnect)
                             .on_click(move |checked, _window, cx| {
-                                let _ = super::update_root(
+                                let checked = *checked;
+                                super::update_root(
                                     &weak_reconnect,
                                     cx,
                                     move |view, _window, cx| {
-                                        view.model.settings.auto_reconnect = *checked;
+                                        view.model.settings.auto_reconnect = checked;
                                         view.model.save_settings();
                                         cx.notify();
                                     },
@@ -538,7 +535,7 @@ impl RootView {
                         format!("{}s", self.model.settings.connect_timeout),
                         "switch-timeout",
                         move |_, _window, cx| {
-                            let _ = super::update_root(&weak_timeout, cx, |view, _window, cx| {
+                            super::update_root(&weak_timeout, cx, |view, _window, cx| {
                                 let next = view.model.settings.connect_timeout + 5;
                                 view.model.settings.connect_timeout =
                                     if next > 30 { 5 } else { next };
@@ -557,15 +554,12 @@ impl RootView {
                             .label(crate::tr!("输入命令时自动提示历史命令（灰色预览）"))
                             .checked(self.model.settings.history_suggest)
                             .on_click(move |checked, _window, cx| {
-                                let _ = super::update_root(
-                                    &weak_suggest,
-                                    cx,
-                                    move |view, _window, cx| {
-                                        view.model.settings.history_suggest = *checked;
-                                        view.model.save_settings();
-                                        cx.notify();
-                                    },
-                                );
+                                let checked = *checked;
+                                super::update_root(&weak_suggest, cx, move |view, _window, cx| {
+                                    view.model.settings.history_suggest = checked;
+                                    view.model.save_settings();
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(self.select_row(
@@ -579,7 +573,7 @@ impl RootView {
                         format!("{} px", self.model.terminal.target_font_size.round() as u32),
                         "reset-font",
                         move |_, _window, cx| {
-                            let _ = super::update_root(&weak_font, cx, |view, _window, cx| {
+                            super::update_root(&weak_font, cx, |view, _window, cx| {
                                 view.model.terminal.target_font_size =
                                     crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
                                 view.model.terminal.font_dirty = true;
@@ -675,7 +669,7 @@ impl RootView {
                                 .compact()
                                 .label(crate::tr!("恢复默认配置"))
                                 .on_click(move |_, _window, cx| {
-                                    let _ = super::update_root(
+                                    super::update_root(
                                         &weak_reset_config,
                                         cx,
                                         |view, _window, cx| {
@@ -690,7 +684,7 @@ impl RootView {
                                 .compact()
                                 .label(crate::tr!("导入 ~/.ssh/config"))
                                 .on_click(move |_, _window, cx| {
-                                    let _ = super::update_root(
+                                    super::update_root(
                                         &weak_ssh_import,
                                         cx,
                                         |view, _window, cx| {
@@ -706,7 +700,7 @@ impl RootView {
                         .primary()
                         .label(crate::tr!("关闭"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_close, cx, |view, _window, cx| {
+                            super::update_root(&weak_close, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
                                 cx.notify();
                             });
@@ -778,7 +772,7 @@ impl RootView {
                     .flex()
                     .justify_end()
                     .child(Button::new("about-close").primary().label(crate::tr!("关闭")).on_click(move |_, _window, cx| {
-                        let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                        super::update_root(&weak, cx, |view, _window, cx| {
                             view.model.dialog = Dialog::None;
                             cx.notify();
                         });
@@ -844,7 +838,7 @@ impl RootView {
                                 .on_click(
                                     move |_, _window, cx| {
                                         let name = attach_name.clone();
-                                        let _ = super::update_root(
+                                        super::update_root(
                                             &weak_attach,
                                             cx,
                                             move |view, _window, cx| {
@@ -864,7 +858,7 @@ impl RootView {
                                 .on_click(
                                     move |_, _window, cx| {
                                         let name = rename_name.clone();
-                                        let _ = super::update_root(
+                                        super::update_root(
                                             &weak_rename,
                                             cx,
                                             move |view, _window, cx| {
@@ -884,7 +878,7 @@ impl RootView {
                                 .on_click(
                                     move |_, _window, cx| {
                                         let name = kill_name.clone();
-                                        let _ = super::update_root(
+                                        super::update_root(
                                             &weak_kill,
                                             cx,
                                             move |view, _window, cx| {
@@ -908,7 +902,7 @@ impl RootView {
                         .label(crate::tr!("快捷键"))
                         .on_click(move |_, _window, cx| {
                             let weak = weak_keys.clone();
-                            let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                            super::update_root(&weak, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::TmuxKeys;
                                 cx.notify();
                             });
@@ -920,7 +914,7 @@ impl RootView {
                         .label(crate::tr!("新建会话"))
                         .on_click(move |_, _window, cx| {
                             let weak = weak_new.clone();
-                            let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                            super::update_root(&weak, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::TmuxNew;
                                 cx.notify();
                             });
@@ -930,7 +924,7 @@ impl RootView {
                     Button::new("tmux-close")
                         .label(crate::tr!("关闭"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak_close, cx, |view, _window, cx| {
+                            super::update_root(&weak_close, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
                                 cx.notify();
                             });
@@ -962,11 +956,10 @@ impl RootView {
                         Button::new("tmux-new-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::TmuxSessions;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::TmuxSessions;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -974,7 +967,7 @@ impl RootView {
                             .primary()
                             .label(crate::tr!("创建并进入"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                                super::update_root(&weak, cx, |view, _window, cx| {
                                     let name = view.tmux_input.read(cx).value().to_string();
                                     view.model.tmux_create(name);
                                     cx.notify();
@@ -1008,11 +1001,10 @@ impl RootView {
                         Button::new("tmux-rename-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::TmuxSessions;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::TmuxSessions;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -1021,7 +1013,7 @@ impl RootView {
                             .label(crate::tr!("保存"))
                             .on_click(move |_, _window, cx| {
                                 let from = from.clone();
-                                let _ = super::update_root(&weak, cx, move |view, _window, cx| {
+                                super::update_root(&weak, cx, move |view, _window, cx| {
                                     let to = view.tmux_input.read(cx).value().to_string();
                                     view.model.tmux_rename(from, to);
                                     cx.notify();
@@ -1054,7 +1046,7 @@ impl RootView {
                         .primary()
                         .label(crate::tr!("关闭"))
                         .on_click(move |_, _window, cx| {
-                            let _ = super::update_root(&weak, cx, |view, _window, cx| {
+                            super::update_root(&weak, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
                                 cx.notify();
                             });
@@ -1097,12 +1089,11 @@ impl RootView {
                         Button::new("sftp-del-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.sftp.pending_delete.clear();
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.sftp.pending_delete.clear();
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -1110,7 +1101,7 @@ impl RootView {
                             .danger()
                             .label(crate::tr!("删除"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_ok, cx, |view, _window, cx| {
+                                super::update_root(&weak_ok, cx, |view, _window, cx| {
                                     view.model.sftp_delete_selected();
                                     cx.notify();
                                 });
@@ -1145,12 +1136,11 @@ impl RootView {
                         Button::new("sftp-dl-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.sftp.pending_download.clear();
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.sftp.pending_download.clear();
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -1158,7 +1148,7 @@ impl RootView {
                             .primary()
                             .label(crate::tr!("选择文件夹"))
                             .on_click(move |_, _window, cx| {
-                                let _ = super::update_root(&weak_ok, cx, |view, _window, cx| {
+                                super::update_root(&weak_ok, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::SftpDownloadDir;
                                     cx.notify();
                                 });
@@ -1194,11 +1184,10 @@ impl RootView {
                         Button::new("sftp-dir-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -1250,11 +1239,10 @@ impl RootView {
                         Button::new("sftp-input-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -1263,7 +1251,7 @@ impl RootView {
                             .label(crate::tr!("确认"))
                             .on_click(move |_, _window, cx| {
                                 let kind = kind.clone();
-                                let _ = super::update_root(&weak, cx, move |view, _window, cx| {
+                                super::update_root(&weak, cx, move |view, _window, cx| {
                                     let text = view.sftp_inline_input.read(cx).value().to_string();
                                     match kind {
                                         SftpInputKind::Mkdir => view.model.sftp_mkdir(text),
@@ -1303,11 +1291,10 @@ impl RootView {
                         Button::new("sftp-up-cancel")
                             .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
-                                let _ =
-                                    super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                        view.model.dialog = Dialog::None;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::None;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(

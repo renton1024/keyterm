@@ -116,7 +116,7 @@ impl RootView {
                     let key = click_key.clone();
                     let sel_id = id.clone();
                     let native = event.click_count();
-                    let _ = super::update_root(&weak_open, cx, move |view, _window, cx| {
+                    super::update_root(&weak_open, cx, move |view, _window, cx| {
                         let double = super::is_double_click(&mut view.last_host_click, key, native);
                         view.model.tree_selected = Some(crate::model::TreeKey::Host(sel_id));
                         if double {
@@ -163,14 +163,10 @@ impl RootView {
                                 .label(if host.favorite { "★" } else { "☆" })
                                 .on_click(move |_, _window, cx| {
                                     let id = fav_id.clone();
-                                    let _ = super::update_root(
-                                        &weak_fav,
-                                        cx,
-                                        move |view, _window, cx| {
-                                            view.model.toggle_favorite(id);
-                                            cx.notify();
-                                        },
-                                    );
+                                    super::update_root(&weak_fav, cx, move |view, _window, cx| {
+                                        view.model.toggle_favorite(id);
+                                        cx.notify();
+                                    });
                                 }),
                         ),
                 );
@@ -260,14 +256,10 @@ impl RootView {
                             .label(crate::tr!("连接"))
                             .on_click(move |_, _window, cx| {
                                 let host = connect_host.clone();
-                                let _ = super::update_root(
-                                    &weak_connect,
-                                    cx,
-                                    move |view, _window, cx| {
-                                        view.model.begin_connect(host);
-                                        cx.notify();
-                                    },
-                                );
+                                super::update_root(&weak_connect, cx, move |view, _window, cx| {
+                                    view.model.begin_connect(host);
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -275,15 +267,14 @@ impl RootView {
                             .label(crate::tr!("复制命令"))
                             .on_click(move |_, _window, cx| {
                                 let host = copy_host.clone();
-                                let _ =
-                                    super::update_root(&weak_copy, cx, move |view, _window, cx| {
-                                        let cmd = view.model.copy_command(host);
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd));
-                                        view.model.toast(super::Notice::ok(crate::tr!(
-                                            "已复制 ssh 命令到剪贴板"
-                                        )));
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_copy, cx, move |view, _window, cx| {
+                                    let cmd = view.model.copy_command(host);
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd));
+                                    view.model.toast(super::Notice::ok(crate::tr!(
+                                        "已复制 ssh 命令到剪贴板"
+                                    )));
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -291,12 +282,11 @@ impl RootView {
                             .label(crate::tr!("编辑…"))
                             .on_click(move |_, _window, cx| {
                                 let host = edit_host.clone();
-                                let _ =
-                                    super::update_root(&weak_edit, cx, move |view, _window, cx| {
-                                        view.model.editor = super::EditorFields::from_host(&host);
-                                        view.model.dialog = super::Dialog::Editor;
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_edit, cx, move |view, _window, cx| {
+                                    view.model.editor = super::EditorFields::from_host(&host);
+                                    view.model.dialog = super::Dialog::Editor;
+                                    cx.notify();
+                                });
                             }),
                     )
                     .child(
@@ -305,11 +295,10 @@ impl RootView {
                             .label(crate::tr!("删除"))
                             .on_click(move |_, _window, cx| {
                                 let id = del_id.clone();
-                                let _ =
-                                    super::update_root(&weak_del, cx, move |view, _window, cx| {
-                                        view.model.dialog = super::Dialog::Delete(id);
-                                        cx.notify();
-                                    });
+                                super::update_root(&weak_del, cx, move |view, _window, cx| {
+                                    view.model.dialog = super::Dialog::Delete(id);
+                                    cx.notify();
+                                });
                             }),
                     ),
             )
