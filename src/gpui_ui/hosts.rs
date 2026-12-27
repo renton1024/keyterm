@@ -542,12 +542,11 @@ impl RootView {
                 ),
         );
 
-        motion::rise_in(
+        motion::enter(
             div()
                 .id("gpu-host-detail")
                 .flex_shrink_0()
                 .mx_4()
-                .mt_2()
                 .mb_2()
                 .p_4()
                 .rounded_lg()
@@ -658,9 +657,9 @@ impl RootView {
                 .child(fields),
             format!("gpu-detail-{}", host.id),
             0,
-            26.0,
             400,
-            true,
+            motion::ease_out_back,
+            move |el, t| el.opacity(t.clamp(0.0, 1.0)).mt(px(8.0 + 26.0 * (1.0 - t))),
         )
     }
 }

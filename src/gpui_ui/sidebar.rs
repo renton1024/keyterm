@@ -23,7 +23,7 @@ pub enum TreeNav {
 }
 
 /// 侧栏启动 / 折叠切换的弹性展开动画：宽度从 44px 弹到目标宽度并淡入。
-fn sidebar_motion<E: gpui::IntoElement + 'static>(
+fn sidebar_motion<E: gpui::IntoElement + gpui::Styled + 'static>(
     element: E,
     collapsed: bool,
     target_width: f32,

@@ -25,6 +25,8 @@ impl RootView {
         let dialog_key = format!("{:?}", self.model.dialog);
         let overlay = div()
             .id("gpu-dialog-overlay")
+            .absolute()
+            .inset_0()
             .bg(cx.theme().colors.overlay)
             .flex()
             .items_center()
@@ -63,7 +65,7 @@ impl RootView {
             0,
             240,
             motion::ease_out_quint,
-            |el, t| el.absolute().inset_0().opacity(t.clamp(0.0, 1.0)),
+            |el, t| el.opacity(t.clamp(0.0, 1.0)),
         )
         .into_any_element()
     }

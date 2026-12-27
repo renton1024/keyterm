@@ -2,7 +2,7 @@
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
-use gpui::{Context, Window, div, px};
+use gpui::{Context, Div, Stateful, Window, div, px};
 use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::config::{AppearanceMode, RenderBackend};
@@ -10,11 +10,7 @@ use crate::config::{AppearanceMode, RenderBackend};
 use super::{Dialog, RootView, border_color, icons, motion, muted, success};
 
 impl RootView {
-    pub fn footer(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    pub fn footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let weak_theme = self.weak.clone();
         let weak_settings = self.weak.clone();
         let weak_about = self.weak.clone();

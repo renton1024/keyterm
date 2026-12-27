@@ -2,7 +2,7 @@
 //! 全部基于 GPUI 原生 AnimationElement，自动遵循系统「减弱动态效果」。
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, Div, ElementId, div, px};
+use gpui::{Animation, AnimationElement, AnimationExt, ElementId, px};
 use std::time::Duration;
 
 /// 快速起步、长尾减速，用于滑入与淡入。
@@ -17,7 +17,8 @@ pub fn ease_out_back(t: f32) -> f32 {
     1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
 }
 
-/// 带延迟的一次性入场动画：外层容器承载 `element`，
+/// 带延迟的一次性入场动画：直接作用于 `element` 本身，不额外包裹容器，
+/// 以免破坏父级 flex/百分比高度约束（例如终端正文被状态栏遮挡）。
 /// `animator` 收到 0..1（回弹曲线可短暂超过 1）的进度。
 pub fn enter<E, I, F>(
     element: E,
@@ -26,20 +27,18 @@ pub fn enter<E, I, F>(
     duration_ms: u64,
     easing: fn(f32) -> f32,
     animator: F,
-) -> impl IntoElement + use<E, I, F>
+) -> AnimationElement<E>
 where
-    E: IntoElement + 'static,
+    E: IntoElement + AnimationExt + gpui::Styled + 'static,
     I: Into<ElementId>,
-    F: Fn(Div, f32) -> Div + 'static,
+    F: Fn(E, f32) -> E + 'static,
 {
     let mut animations = Vec::with_capacity(2);
     if delay_ms > 0 {
         animations.push(Animation::new(Duration::from_millis(delay_ms)).with_easing(|_| 0.0));
     }
     animations.push(Animation::new(Duration::from_millis(duration_ms)).with_easing(easing));
-    div()
-        .child(element)
-        .with_animations(id, animations, move |el, _, t| animator(el, t))
+    element.with_animations(id, animations, move |el, _, t| animator(el, t))
 }
 
 /// 从左侧滑入并淡入（启动侧栏、列表行）。
@@ -49,9 +48,9 @@ pub fn slide_in_left<E, I>(
     delay_ms: u64,
     distance: f32,
     duration_ms: u64,
-) -> impl IntoElement + use<E, I>
+) -> AnimationElement<E>
 where
-    E: IntoElement + 'static,
+    E: IntoElement + AnimationExt + gpui::Styled + 'static,
     I: Into<ElementId>,
 {
     enter(
@@ -71,9 +70,9 @@ pub fn slide_in_right<E, I>(
     delay_ms: u64,
     distance: f32,
     duration_ms: u64,
-) -> impl IntoElement + use<E, I>
+) -> AnimationElement<E>
 where
-    E: IntoElement + 'static,
+    E: IntoElement + AnimationExt + gpui::Styled + 'static,
     I: Into<ElementId>,
 {
     enter(
@@ -94,9 +93,9 @@ pub fn rise_in<E, I>(
     distance: f32,
     duration_ms: u64,
     bounce: bool,
-) -> impl IntoElement + use<E, I>
+) -> AnimationElement<E>
 where
-    E: IntoElement + 'static,
+    E: IntoElement + AnimationExt + gpui::Styled + 'static,
     I: Into<ElementId>,
 {
     enter(
@@ -114,9 +113,9 @@ where
 }
 
 /// 弹窗面板：从 84% 宽度弹性放大到目标宽度，并从上方落定、淡入。
-pub fn dialog_pop<E, I>(element: E, id: I, base_width: f32) -> impl IntoElement + use<E, I>
+pub fn dialog_pop<E, I>(element: E, id: I, base_width: f32) -> AnimationElement<E>
 where
-    E: IntoElement + 'static,
+    E: IntoElement + AnimationExt + gpui::Styled + 'static,
     I: Into<ElementId>,
 {
     enter(element, id, 40, 460, ease_out_back, move |el, t| {
@@ -127,12 +126,12 @@ where
 }
 
 /// 循环呼吸的在线状态点。
-pub fn pulse<E, I>(element: E, id: I) -> impl IntoElement + use<E, I>
+pub fn pulse<E, I>(element: E, id: I) -> AnimationElement<E>
 where
-    E: IntoElement + 'static,
+    E: IntoElement + AnimationExt + gpui::Styled + 'static,
     I: Into<ElementId>,
 {
-    div().child(element).with_animation(
+    element.with_animation(
         id,
         Animation::new(Duration::from_millis(1500))
             .repeat()
