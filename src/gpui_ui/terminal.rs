@@ -15,7 +15,7 @@ use termwiz::color::ColorAttribute;
 use crate::embedded::session::Control;
 use crate::embedded::termwiz_screen::{MouseEventKind, MouseMode, MouseMods, line_height};
 
-use super::{RootView, accent, border_color, foreground, muted, selected_surface, surface};
+use super::{RootView, accent, border_color, foreground, icons, muted, selected_surface, surface};
 
 const PALETTE_DARK: [u32; 16] = [
     0x2b_32_40, 0xe0_6c_75, 0x98_c3_79, 0xe5_c0_7b, 0x61_af_ef, 0xc6_78_dd, 0x56_b6_c2, 0xd7_dc_e5,
@@ -139,7 +139,7 @@ impl RootView {
                     .overflow_x_scroll()
                     .children(self.model.sessions.sessions.iter().map(|s| {
                         let id = s.id.clone();
-                        let label = format!("{}@{}", s.host.name, s.host.host);
+                        let label = format!("{} {}@{}", icons::TERMINAL, s.host.name, s.host.host);
                         let active = self.model.sessions.active.as_ref()
                             == Some(
                                 &self
@@ -223,14 +223,18 @@ impl RootView {
                         self.model
                             .sessions
                             .active()
-                            .map(|s| s.status.label())
+                            .map(|s| format!("{} {}", icons::DOT_OK, s.status.label()))
                             .unwrap_or_default(),
                     )
                     .child(
                         Button::new("term-zoom-reset")
                             .ghost()
                             .compact()
-                            .label(crate::tr!("恢复终端默认字号"))
+                            .label(format!(
+                                "{} {}",
+                                icons::RENAME,
+                                crate::tr!("恢复终端默认字号")
+                            ))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_zoom, cx, |view, _window, cx| {
                                     view.model.terminal.target_font_size =

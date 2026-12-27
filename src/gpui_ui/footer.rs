@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::config::{AppearanceMode, RenderBackend};
 
-use super::{Dialog, RootView, border_color, muted, success};
+use super::{Dialog, RootView, border_color, chip_background, icons, muted, success};
 
 impl RootView {
     pub fn footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -30,18 +30,19 @@ impl RootView {
             .cloned()
             .or_else(|| self.model.notice.clone());
         let appearance_label = match self.model.settings.appearance {
-            AppearanceMode::System => "◐",
-            AppearanceMode::Light => "☀",
-            AppearanceMode::Dark => "☾",
+            AppearanceMode::System => icons::AUTO,
+            AppearanceMode::Light => icons::SUN,
+            AppearanceMode::Dark => icons::MOON,
         };
         let font_label = format!(
-            "A {}px",
+            "{} {}px",
+            icons::RENAME,
             self.model.terminal.target_font_size.round() as u32
         );
 
         div()
             .id("gpu-footer")
-            .h(px(32.0))
+            .h(px(36.0))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -61,7 +62,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("设置与数据"))
-                            .label(format!("⚙ {}", crate::tr!("设置与数据")))
+                            .label(format!("{} {}", icons::SETTINGS, crate::tr!("设置与数据")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_settings, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::Settings;
@@ -106,13 +107,23 @@ impl RootView {
                                 });
                             }),
                     )
-                    .child(div().px_2().text_color(muted(cx)).child(
-                        if self.model.settings.render_backend == RenderBackend::Gpui {
-                            "GPUI"
-                        } else {
-                            "CPUI"
-                        },
-                    )),
+                    .child(
+                        div()
+                            .px(px(7.0))
+                            .py(px(2.0))
+                            .rounded_full()
+                            .bg(chip_background(cx))
+                            .text_color(muted(cx))
+                            .child(format!(
+                                "{} {}",
+                                icons::TERMINAL,
+                                if self.model.settings.render_backend == RenderBackend::Gpui {
+                                    "GPUI"
+                                } else {
+                                    "CPUI"
+                                }
+                            )),
+                    ),
             )
             .child(
                 div()
@@ -126,16 +137,26 @@ impl RootView {
                             } else {
                                 success(cx)
                             })
-                            .child(n.message)
+                            .child(format!(
+                                "{} {}",
+                                if n.error { icons::ERR } else { icons::OK },
+                                n.message
+                            ))
                     } else {
-                        div().text_color(muted(cx)).child(session_status.clone())
+                        div()
+                            .text_color(muted(cx))
+                            .child(if session_status.is_empty() {
+                                format!("{} {}", icons::DOT_OK, crate::tr!("就绪"))
+                            } else {
+                                format!("{} {}", icons::DOT_OK, session_status.clone())
+                            })
                     })
                     .child(
                         Button::new("footer-tmux")
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("tmux 会话管理"))
-                            .label("tmux")
+                            .label(format!("{} tmux", icons::TMUX))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_tmux, cx, |view, _window, cx| {
                                     if view.model.terminal_open {
@@ -155,7 +176,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("打开 / 关闭 SFTP 文件管理器"))
-                            .label("SFTP")
+                            .label(format!("{} SFTP", icons::SFTP))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_sftp, cx, |view, _window, cx| {
                                     if view.model.sftp.open {
@@ -172,7 +193,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("关于 Keyterm"))
-                            .label(crate::tr!("关于 Keyterm"))
+                            .label(format!("{} {}", icons::ABOUT, crate::tr!("关于 Keyterm")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_about, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::About;

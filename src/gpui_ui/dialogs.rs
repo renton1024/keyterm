@@ -12,7 +12,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 
-use super::{Dialog, RootView, SftpInputKind, border_color, foreground, muted};
+use super::{Dialog, RootView, SftpInputKind, border_color, foreground, icons, muted};
 
 impl RootView {
     pub fn dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -116,11 +116,19 @@ impl RootView {
         let weak = self.weak.clone();
         let weak_identity = self.weak.clone();
         let weak_cancel = self.weak.clone();
-        let title = if self.model.editor.is_edit {
-            crate::tr!("编辑主机")
-        } else {
-            crate::tr!("新增主机")
-        };
+        let title = format!(
+            "{} {}",
+            if self.model.editor.is_edit {
+                icons::EDIT
+            } else {
+                icons::ADD
+            },
+            if self.model.editor.is_edit {
+                crate::tr!("编辑主机")
+            } else {
+                crate::tr!("新增主机")
+            }
+        );
         let error = self
             .model
             .notice
@@ -210,7 +218,7 @@ impl RootView {
                     div()
                         .text_xs()
                         .text_color(super::warning(cx))
-                        .child(hint.to_string()),
+                        .child(format!("{} {}", icons::WARN, hint)),
                 )
             })
             .child(
@@ -265,7 +273,7 @@ impl RootView {
             .gap_4()
             .child(
                 Checkbox::new("editor-favorite")
-                    .label(crate::tr!("收藏主机"))
+                    .label(format!("{} {}", icons::FAVORITES, crate::tr!("收藏主机")))
                     .checked(favorite)
                     .on_click(move |checked, _window, cx| {
                         let checked = *checked;
@@ -294,7 +302,11 @@ impl RootView {
                 Button::new("editor-clear-credentials")
                     .ghost()
                     .compact()
-                    .label(crate::tr!("清除已保存凭证"))
+                    .label(format!(
+                        "{} {}",
+                        icons::DELETE,
+                        crate::tr!("清除已保存凭证")
+                    ))
                     .on_click(move |_, _window, cx| {
                         super::update_root(&weak_clear, cx, move |view, window, cx| {
                             view.model.editor.password.clear();
@@ -323,7 +335,7 @@ impl RootView {
                 .pt_2()
                 .child(
                     Button::new("editor-cancel")
-                        .label(crate::tr!("取消"))
+                        .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
@@ -334,7 +346,7 @@ impl RootView {
                 .child(
                     Button::new("editor-save")
                         .primary()
-                        .label(crate::tr!("保存"))
+                        .label(format!("{} {}", icons::EXPORT, crate::tr!("保存")))
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak, cx, |view, _window, cx| {
                                 view.read_editor_inputs(cx);
@@ -361,7 +373,11 @@ impl RootView {
                         .text_xs()
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(muted(cx))
-                        .child(crate::tr!("端口转发（可选）")),
+                        .child(format!(
+                            "{} {}",
+                            icons::FORWARD,
+                            crate::tr!("端口转发（可选）")
+                        )),
                 )
                 .child(
                     div()
@@ -493,7 +509,7 @@ impl RootView {
             .gap_3()
             .child(self.dialog_header(
                 cx,
-                title,
+                format!("{} {}", icons::KEY, title),
                 Some(crate::tr!("密码仅保存在本机配置文件，不会上传").to_string()),
             ))
             .child(self.field(
@@ -528,7 +544,7 @@ impl RootView {
                     .pt_2()
                     .child(
                         Button::new("cred-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.credential.clear();
@@ -540,7 +556,7 @@ impl RootView {
                     .child(
                         Button::new("cred-ok")
                             .primary()
-                            .label(crate::tr!("连接"))
+                            .label(format!("{} {}", icons::CONNECT, crate::tr!("连接")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak, cx, |view, _window, cx| {
                                     view.read_credential_inputs(cx);
@@ -572,7 +588,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.dialog_header(cx, crate::tr!("删除这台主机？"), None))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::DELETE, crate::tr!("删除这台主机？")),
+                None,
+            ))
             .child(div().child(crate::tf!("确定要删除「{}」吗？此操作不可撤销。", name)))
             .child(
                 div()
@@ -581,7 +601,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("delete-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::None;
@@ -592,7 +612,7 @@ impl RootView {
                     .child(
                         Button::new("delete-ok")
                             .danger()
-                            .label(crate::tr!("删除"))
+                            .label(format!("{} {}", icons::DELETE, crate::tr!("删除")))
                             .on_click(move |_, _window, cx| {
                                 let id = id.clone();
                                 super::update_root(&weak_ok, cx, move |view, _window, cx| {
@@ -837,17 +857,21 @@ impl RootView {
         body.child(
             div()
                 .flex()
-                .items_center()
+                .items_start()
                 .justify_between()
+                .gap(px(8.0))
                 .pt_2()
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
-                        .gap_2()
+                        .flex_wrap()
+                        .gap(px(6.0))
                         .child(
                             Button::new("settings-import-json")
                                 .compact()
-                                .label(crate::tr!("导入 JSON"))
+                                .label(format!("{} {}", icons::IMPORT, crate::tr!("导入 JSON")))
                                 .on_click(move |_, _window, cx| {
                                     let weak = weak_import.clone();
                                     cx.spawn(async move |cx| {
@@ -867,7 +891,7 @@ impl RootView {
                         .child(
                             Button::new("settings-export-json")
                                 .compact()
-                                .label(crate::tr!("导出 JSON"))
+                                .label(format!("{} {}", icons::EXPORT, crate::tr!("导出 JSON")))
                                 .on_click(move |_, _window, cx| {
                                     let weak = weak_export.clone();
                                     cx.spawn(async move |cx| {
@@ -887,7 +911,7 @@ impl RootView {
                         .child(
                             Button::new("settings-load-config")
                                 .compact()
-                                .label(crate::tr!("加载其他配置…"))
+                                .label(format!("{} {}", icons::FOLDER, crate::tr!("加载其他配置…")))
                                 .on_click(move |_, _window, cx| {
                                     let weak = weak_load_config.clone();
                                     cx.spawn(async move |cx| {
@@ -907,7 +931,7 @@ impl RootView {
                         .child(
                             Button::new("settings-reset-config")
                                 .compact()
-                                .label(crate::tr!("恢复默认配置"))
+                                .label(format!("{} {}", icons::REFRESH, crate::tr!("恢复默认配置")))
                                 .on_click(move |_, _window, cx| {
                                     super::update_root(
                                         &weak_reset_config,
@@ -922,7 +946,11 @@ impl RootView {
                         .child(
                             Button::new("settings-import-ssh-config")
                                 .compact()
-                                .label(crate::tr!("导入 ~/.ssh/config"))
+                                .label(format!(
+                                    "{} {}",
+                                    icons::IMPORT,
+                                    crate::tr!("导入 ~/.ssh/config")
+                                ))
                                 .on_click(move |_, _window, cx| {
                                     super::update_root(
                                         &weak_ssh_import,
@@ -937,7 +965,11 @@ impl RootView {
                         .child(
                             Button::new("settings-import-ssh-config-from")
                                 .compact()
-                                .label(crate::tr!("导入其他 SSH 配置…"))
+                                .label(format!(
+                                    "{} {}",
+                                    icons::IMPORT,
+                                    crate::tr!("导入其他 SSH 配置…")
+                                ))
                                 .on_click(move |_, _window, cx| {
                                     let weak = weak_ssh_import_from.clone();
                                     cx.spawn(async move |cx| {
@@ -955,7 +987,11 @@ impl RootView {
                         .child(
                             Button::new("settings-open-config-dir")
                                 .compact()
-                                .label(crate::tr!("打开配置所在目录"))
+                                .label(format!(
+                                    "{} {}",
+                                    icons::FOLDER,
+                                    crate::tr!("打开配置所在目录")
+                                ))
                                 .on_click(move |_, _window, _cx| {
                                     crate::config::reveal_in_file_manager(&config_path_str);
                                 }),
@@ -964,7 +1000,7 @@ impl RootView {
                 .child(
                     Button::new("settings-close")
                         .primary()
-                        .label(crate::tr!("关闭"))
+                        .label(format!("{} {}", icons::ERR, crate::tr!("关闭")))
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak_close, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
@@ -1025,7 +1061,7 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.dialog_header(cx, "Keyterm", None))
+            .child(self.dialog_header(cx, format!("{} {}", icons::ABOUT, "Keyterm"), None))
             .child(div().text_sm().child(crate::tf!("版本 {}", env!("CARGO_PKG_VERSION"))))
             .child(
                 div()
@@ -1068,7 +1104,7 @@ impl RootView {
                 div()
                     .flex()
                     .justify_end()
-                    .child(Button::new("about-close").primary().label(crate::tr!("关闭")).on_click(move |_, _window, cx| {
+                    .child(Button::new("about-close").primary().label(format!("{} {}", icons::ERR, crate::tr!("关闭"))).on_click(move |_, _window, cx| {
                         super::update_root(&weak, cx, |view, _window, cx| {
                             view.model.dialog = Dialog::None;
                             cx.notify();
@@ -1098,7 +1134,7 @@ impl RootView {
             .and_then(|s| s.tmux_error.clone());
         let mut col = div().flex().flex_col().gap_3().child(self.dialog_header(
             cx,
-            crate::tr!("tmux 会话"),
+            format!("{} {}", icons::TMUX, crate::tr!("tmux 会话")),
             None,
         ));
         if let Some(err) = err {
@@ -1131,7 +1167,7 @@ impl RootView {
                                     format!("tmux-attach-{attach_name}").into(),
                                 ))
                                 .compact()
-                                .label(crate::tr!("连接"))
+                                .label(format!("{} {}", icons::CONNECT, crate::tr!("连接")))
                                 .on_click(
                                     move |_, _window, cx| {
                                         let name = attach_name.clone();
@@ -1151,7 +1187,7 @@ impl RootView {
                                     format!("tmux-rename-{rename_name}").into(),
                                 ))
                                 .compact()
-                                .label(crate::tr!("重命名"))
+                                .label(format!("{} {}", icons::RENAME, crate::tr!("重命名")))
                                 .on_click(
                                     move |_, _window, cx| {
                                         let name = rename_name.clone();
@@ -1208,7 +1244,7 @@ impl RootView {
                 .child(
                     Button::new("tmux-new")
                         .primary()
-                        .label(crate::tr!("新建会话"))
+                        .label(format!("{} {}", icons::ADD, crate::tr!("新建会话")))
                         .on_click(move |_, _window, cx| {
                             let weak = weak_new.clone();
                             super::update_root(&weak, cx, |view, _window, cx| {
@@ -1219,7 +1255,7 @@ impl RootView {
                 )
                 .child(
                     Button::new("tmux-close")
-                        .label(crate::tr!("关闭"))
+                        .label(format!("{} {}", icons::ERR, crate::tr!("关闭")))
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak_close, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
@@ -1242,7 +1278,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.dialog_header(cx, crate::tr!("新建 tmux 会话"), None))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::ADD, crate::tr!("新建 tmux 会话")),
+                None,
+            ))
             .child(Input::new(&input))
             .child(
                 div()
@@ -1251,7 +1291,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("tmux-new-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::TmuxSessions;
@@ -1262,7 +1302,7 @@ impl RootView {
                     .child(
                         Button::new("tmux-new-ok")
                             .primary()
-                            .label(crate::tr!("创建并进入"))
+                            .label(format!("{} {}", icons::JUMP, crate::tr!("创建并进入")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak, cx, |view, _window, cx| {
                                     let name = view.tmux_input.read(cx).value().to_string();
@@ -1287,7 +1327,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.dialog_header(cx, crate::tr!("重命名 tmux 会话"), Some(from.clone())))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::RENAME, crate::tr!("重命名 tmux 会话")),
+                Some(from.clone()),
+            ))
             .child(Input::new(&input))
             .child(
                 div()
@@ -1296,7 +1340,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("tmux-rename-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::TmuxSessions;
@@ -1307,7 +1351,7 @@ impl RootView {
                     .child(
                         Button::new("tmux-rename-ok")
                             .primary()
-                            .label(crate::tr!("保存"))
+                            .label(format!("{} {}", icons::EXPORT, crate::tr!("保存")))
                             .on_click(move |_, _window, cx| {
                                 let from = from.clone();
                                 super::update_root(&weak, cx, move |view, _window, cx| {
@@ -1330,7 +1374,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_2()
-            .child(self.dialog_header(cx, crate::tr!("tmux 快捷键速查"), None))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::TMUX, crate::tr!("tmux 快捷键速查")),
+                None,
+            ))
             .child(div().text_xs().child(crate::tr!(
                 "⌘T 列出会话  ·  ⇧⌘T 新建会话  ·  ⌘W 关闭当前会话"
             )))
@@ -1341,7 +1389,7 @@ impl RootView {
                 div().flex().justify_end().child(
                     Button::new("tmux-keys-close")
                         .primary()
-                        .label(crate::tr!("关闭"))
+                        .label(format!("{} {}", icons::ERR, crate::tr!("关闭")))
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak, cx, |view, _window, cx| {
                                 view.model.dialog = Dialog::None;
@@ -1371,7 +1419,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.dialog_header(cx, crate::tr!("删除远端文件"), None))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::DELETE, crate::tr!("删除远端文件")),
+                None,
+            ))
             .child(div().child(if count <= 1 {
                 crate::tf!("删除「{}」？", first)
             } else {
@@ -1384,7 +1436,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("sftp-del-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.sftp.pending_delete.clear();
@@ -1396,7 +1448,7 @@ impl RootView {
                     .child(
                         Button::new("sftp-del-ok")
                             .danger()
-                            .label(crate::tr!("删除"))
+                            .label(format!("{} {}", icons::DELETE, crate::tr!("删除")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_ok, cx, |view, _window, cx| {
                                     view.model.sftp_delete_selected();
@@ -1419,7 +1471,15 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.dialog_header(cx, crate::tr!("下载选中的文件或目录到本地"), None))
+            .child(self.dialog_header(
+                cx,
+                format!(
+                    "{} {}",
+                    icons::DOWNLOAD,
+                    crate::tr!("下载选中的文件或目录到本地")
+                ),
+                None,
+            ))
             .child(div().child(crate::tf!(
                 "选择本地目录，下载 {} 项（支持断点续传）",
                 count
@@ -1431,7 +1491,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("sftp-dl-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.sftp.pending_download.clear();
@@ -1443,7 +1503,7 @@ impl RootView {
                     .child(
                         Button::new("sftp-dl-ok")
                             .primary()
-                            .label(crate::tr!("选择文件夹"))
+                            .label(format!("{} {}", icons::FOLDER, crate::tr!("选择文件夹")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_ok, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::SftpDownloadDir;
@@ -1465,7 +1525,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.dialog_header(cx, crate::tr!("选择下载保存目录"), None))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::FOLDER, crate::tr!("选择下载保存目录")),
+                None,
+            ))
             .child(
                 div()
                     .text_xs()
@@ -1479,7 +1543,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("sftp-dir-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::None;
@@ -1490,7 +1554,7 @@ impl RootView {
                     .child(
                         Button::new("sftp-dir-ok")
                             .primary()
-                            .label(crate::tr!("选择文件"))
+                            .label(format!("{} {}", icons::FILE, crate::tr!("选择文件")))
                             .on_click(move |_, _window, cx| {
                                 let weak = weak_ok.clone();
                                 cx.spawn(async move |cx| {
@@ -1525,7 +1589,7 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.dialog_header(cx, title, None))
+            .child(self.dialog_header(cx, format!("{} {}", icons::FOLDER, title), None))
             .child(Input::new(&input))
             .child(
                 div()
@@ -1534,7 +1598,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("sftp-input-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::None;
@@ -1545,7 +1609,7 @@ impl RootView {
                     .child(
                         Button::new("sftp-input-ok")
                             .primary()
-                            .label(crate::tr!("确认"))
+                            .label(format!("{} {}", icons::OK, crate::tr!("确认")))
                             .on_click(move |_, _window, cx| {
                                 let kind = kind.clone();
                                 super::update_root(&weak, cx, move |view, _window, cx| {
@@ -1575,7 +1639,11 @@ impl RootView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.dialog_header(cx, crate::tr!("SFTP 上传"), None))
+            .child(self.dialog_header(
+                cx,
+                format!("{} {}", icons::UPLOAD, crate::tr!("SFTP 上传")),
+                None,
+            ))
             .child(div().text_xs().text_color(muted(cx)).child(crate::tr!(
                 "选择要上传到当前远端目录的文件或文件夹，支持断点续传"
             )))
@@ -1586,7 +1654,7 @@ impl RootView {
                     .gap_2()
                     .child(
                         Button::new("sftp-up-cancel")
-                            .label(crate::tr!("取消"))
+                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::None;
@@ -1597,7 +1665,7 @@ impl RootView {
                     .child(
                         Button::new("sftp-up-ok")
                             .primary()
-                            .label(crate::tr!("选择文件"))
+                            .label(format!("{} {}", icons::FILE, crate::tr!("选择文件")))
                             .on_click(move |_, _window, cx| {
                                 let weak = weak_ok.clone();
                                 cx.spawn(async move |cx| {

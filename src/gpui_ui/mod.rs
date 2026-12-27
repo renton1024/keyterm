@@ -5,6 +5,7 @@ use gpui::prelude::*;
 mod dialogs;
 mod footer;
 mod hosts;
+mod icons;
 mod menu;
 mod model;
 mod select;
@@ -180,8 +181,11 @@ pub struct CredentialInputs {
 impl RootView {
     fn new(model: Model, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder(crate::tr!("搜索主机…（⌘F）"))
+            gpui_kit::component::input::InputState::new(window, cx).placeholder(format!(
+                "{} {}",
+                icons::SEARCH,
+                crate::tr!("搜索主机…（⌘F）")
+            ))
         });
         let sftp_path_input = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
@@ -590,7 +594,9 @@ impl Render for RootView {
         let weak = self.weak.clone();
         let view = div()
             .id("keyterm-root")
-            .size_full()
+            .w_full()
+            .flex_1()
+            .min_h_0()
             .flex()
             .bg(cx.theme().colors.background)
             .text_color(cx.theme().colors.foreground)

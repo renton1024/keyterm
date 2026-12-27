@@ -11,7 +11,7 @@ use gpui_kit::component::{
 
 use crate::model::TreeKey;
 
-use super::{RootView, accent, foreground, muted, surface_hover, warning};
+use super::{RootView, accent, foreground, icons, muted, surface_hover, theme, warning};
 
 /// 树键盘导航方向。
 #[derive(Clone, Copy, Debug)]
@@ -54,7 +54,7 @@ impl RootView {
                         Button::new("collapse-sidebar")
                             .ghost()
                             .compact()
-                            .label("»")
+                            .label("›")
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_brand, cx, |view, _window, cx| {
                                     view.model.sidebar_collapsed = false;
@@ -67,41 +67,52 @@ impl RootView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_4()
-                    .pt_4()
-                    .pb_3()
+                    .px(px(16.0))
+                    .pt(px(18.0))
+                    .pb(px(14.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap(px(10.0))
                             .child(
                                 div()
-                                    .w(px(22.0))
-                                    .h(px(22.0))
-                                    .rounded_md()
+                                    .w(px(32.0))
+                                    .h(px(32.0))
+                                    .rounded(px(9.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .bg(accent(cx))
-                                    .text_color(cx.theme().colors.accent_foreground)
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .child("K"),
-                            )
-                            .child(
-                                gpui::div()
+                                    .bg(theme::brand_gradient(cx))
+                                    .text_color(gpui::hsla(0.0, 0.0, 1.0, 1.0))
                                     .text_base()
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(foreground(cx))
-                                    .child("Keyterm"),
+                                    .child(icons::BRAND),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        gpui::div()
+                                            .text_base()
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_color(foreground(cx))
+                                            .child("Keyterm"),
+                                    )
+                                    .child(
+                                        gpui::div()
+                                            .text_xs()
+                                            .text_color(muted(cx))
+                                            .child("SSH TERMINAL"),
+                                    ),
                             ),
                     )
                     .child(
                         Button::new("collapse-sidebar")
                             .ghost()
                             .compact()
-                            .label("«")
+                            .label("‹")
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak, cx, |view, _window, cx| {
                                     view.model.sidebar_collapsed = true;
@@ -117,7 +128,7 @@ impl RootView {
                 div().flex().flex_col().items_center().gap_2().px_2().child(
                     Button::new("expand-add")
                         .ghost()
-                        .label("+")
+                        .label(icons::ADD)
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak_expand, cx, |view, _window, cx| {
                                 view.model.editor = super::EditorFields::new();
@@ -133,8 +144,8 @@ impl RootView {
         let search = self.search_input.clone();
         col = col.child(
             div()
-                .px_3()
-                .pb_2()
+                .px(px(12.0))
+                .pb(px(8.0))
                 .child(Input::new(&search).cleanable(true))
                 .on_key_down(move |event, _window, cx| {
                     if event.keystroke.key == "escape" {
@@ -156,11 +167,11 @@ impl RootView {
 
         let weak_add = self.weak.clone();
         col = col.child(
-            div().px_3().pb_2().child(
+            div().px(px(12.0)).pb(px(10.0)).child(
                 Button::new("add-host")
                     .primary()
                     .w_full()
-                    .label(crate::tr!("新增主机"))
+                    .label(format!("{} {}", icons::ADD, crate::tr!("新增主机")))
                     .on_click(move |_, _window, cx| {
                         super::update_root(&weak_add, cx, |view, _window, cx| {
                             view.model.editor = super::EditorFields::new();
@@ -217,7 +228,6 @@ impl RootView {
         let weak_clip = self.weak.clone();
         let weak_ctx = self.weak.clone();
         let selected = self.model.tree_selected.as_ref() == Some(&key);
-        let is_host = matches!(key, TreeKey::Host(_));
         let expandable = matches!(
             key,
             TreeKey::Groups | TreeKey::Group(_) | TreeKey::Ungrouped
@@ -244,15 +254,27 @@ impl RootView {
         };
 
         let click_key = key.clone();
+        let is_section = matches!(
+            key,
+            TreeKey::All | TreeKey::Favorites | TreeKey::Recent | TreeKey::Groups
+        );
+        let icon = tree_icon(&key);
         let mut row = div()
             .id(gpui::ElementId::Name(format!("tree-{:?}", key).into()))
             .flex()
             .items_center()
             .justify_between()
             .pl(px(6.0 + depth as f32 * 14.0))
-            .pr_2()
-            .py_1()
+            .pr(px(8.0))
+            .py(px(if is_section { 7.0 } else { 5.0 }))
+            .mt(px(if is_section { 8.0 } else { 2.0 }))
             .rounded_md()
+            .border_l_2()
+            .border_color(if selected {
+                accent(cx)
+            } else {
+                gpui::hsla(0.0, 0.0, 0.0, 0.0)
+            })
             .text_sm()
             .cursor_pointer()
             .on_click(move |event, _window, cx| {
@@ -291,15 +313,27 @@ impl RootView {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap(px(5.0))
+                    .min_w_0()
                     .child(if expandable {
-                        gpui::div().child(if expanded { "▾" } else { "▸" })
-                    } else if is_host {
-                        gpui::div().child("·")
+                        gpui::div()
+                            .text_xs()
+                            .text_color(muted(cx))
+                            .child(if expanded { "▾" } else { "▸" })
                     } else {
                         gpui::div()
                     })
-                    .child(label.clone()),
+                    .child(gpui::div().child(icon))
+                    .child(
+                        gpui::div()
+                            .truncate()
+                            .text_color(if is_section && !selected {
+                                muted(cx)
+                            } else {
+                                foreground(cx)
+                            })
+                            .child(label.clone()),
+                    ),
             );
 
         if let Some(color) = dot_color {
@@ -307,8 +341,12 @@ impl RootView {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(color))
+                    .gap(px(4.0))
+                    .px(px(6.0))
+                    .py(px(1.0))
+                    .rounded_full()
+                    .bg(super::chip_background(cx))
+                    .child(div().w(px(5.0)).h(px(5.0)).rounded_full().bg(color))
                     .child(
                         gpui::div()
                             .text_xs()
@@ -360,20 +398,30 @@ impl RootView {
                 TreeKey::Host(id) => {
                     if let Some(host) = host.clone() {
                         let connect_host = host.clone();
-                        menu = menu.item(PopupMenuItem::new(crate::tr!("连接")).on_click(
-                            move |_, _window, cx| {
+                        menu = menu.item(
+                            PopupMenuItem::new(format!(
+                                "{} {}",
+                                icons::CONNECT,
+                                crate::tr!("连接")
+                            ))
+                            .on_click(move |_, _window, cx| {
                                 let w = w_connect.clone();
                                 let host = connect_host.clone();
                                 super::update_root(&w, cx, move |view, _, cx| {
                                     view.model.begin_connect(host);
                                     cx.notify();
                                 });
-                            },
-                        ));
+                            }),
+                        );
                         let cmd = host.display_command(timeout_secs);
                         let weak_cmd = w_copy.clone();
-                        menu = menu.item(PopupMenuItem::new(crate::tr!("复制 ssh 命令")).on_click(
-                            move |_, _window, cx| {
+                        menu = menu.item(
+                            PopupMenuItem::new(format!(
+                                "{} {}",
+                                icons::COPY,
+                                crate::tr!("复制 ssh 命令")
+                            ))
+                            .on_click(move |_, _window, cx| {
                                 let cmd = cmd.clone();
                                 let w = weak_cmd.clone();
                                 super::update_root(&w, cx, move |view, _, cx| {
@@ -383,8 +431,8 @@ impl RootView {
                                     )));
                                     cx.notify();
                                 });
-                            },
-                        ));
+                            }),
+                        );
                         menu = menu.separator();
                         let fav_label = if host.favorite {
                             crate::tr!("取消收藏")
@@ -392,82 +440,91 @@ impl RootView {
                             crate::tr!("收藏主机")
                         };
                         let fav_id = id.clone();
-                        menu = menu.item(PopupMenuItem::new(fav_label).on_click(
-                            move |_, _window, cx| {
-                                let id = fav_id.clone();
-                                let w = w_fav.clone();
-                                super::update_root(&w, cx, move |view, _, cx| {
-                                    view.model.toggle_favorite(id);
-                                    cx.notify();
-                                });
-                            },
-                        ));
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("{} {}", icons::FAVORITES, fav_label))
+                                .on_click(move |_, _window, cx| {
+                                    let id = fav_id.clone();
+                                    let w = w_fav.clone();
+                                    super::update_root(&w, cx, move |view, _, cx| {
+                                        view.model.toggle_favorite(id);
+                                        cx.notify();
+                                    });
+                                }),
+                        );
                         let edit_host = host.clone();
-                        menu = menu.item(PopupMenuItem::new(crate::tr!("编辑…")).on_click(
-                            move |_, _window, cx| {
-                                let host = edit_host.clone();
-                                let w = w_edit.clone();
-                                super::update_root(&w, cx, move |view, _, cx| {
-                                    view.model.editor = super::EditorFields::from_host(&host);
-                                    view.model.dialog = super::Dialog::Editor;
-                                    cx.notify();
-                                });
-                            },
-                        ));
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("{} {}", icons::EDIT, crate::tr!("编辑…")))
+                                .on_click(move |_, _window, cx| {
+                                    let host = edit_host.clone();
+                                    let w = w_edit.clone();
+                                    super::update_root(&w, cx, move |view, _, cx| {
+                                        view.model.editor = super::EditorFields::from_host(&host);
+                                        view.model.dialog = super::Dialog::Editor;
+                                        cx.notify();
+                                    });
+                                }),
+                        );
                         let del_id = id.clone();
-                        menu = menu.item(PopupMenuItem::new(crate::tr!("删除")).danger().on_click(
-                            move |_, _window, cx| {
-                                let id = del_id.clone();
-                                let w = w_del.clone();
-                                super::update_root(&w, cx, move |view, _, cx| {
-                                    view.model.dialog = super::Dialog::Delete(id);
-                                    cx.notify();
-                                });
-                            },
-                        ));
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("{} {}", icons::DELETE, crate::tr!("删除")))
+                                .danger()
+                                .on_click(move |_, _window, cx| {
+                                    let id = del_id.clone();
+                                    let w = w_del.clone();
+                                    super::update_root(&w, cx, move |view, _, cx| {
+                                        view.model.dialog = super::Dialog::Delete(id);
+                                        cx.notify();
+                                    });
+                                }),
+                        );
                     }
                 }
                 TreeKey::Group(_) | TreeKey::Ungrouped => {
                     let group = group.unwrap_or_default();
                     menu = menu.item(
-                        PopupMenuItem::new(crate::tr!("新增主机到此分组…")).on_click(
-                            move |_, _window, cx| {
-                                let group = group.clone();
-                                let w = w_add.clone();
-                                super::update_root(&w, cx, move |view, _, cx| {
-                                    view.model.editor = super::EditorFields {
-                                        group,
-                                        ..super::EditorFields::new()
-                                    };
-                                    view.model.dialog = super::Dialog::Editor;
-                                    cx.notify();
-                                });
-                            },
-                        ),
-                    );
-                }
-                _ => {
-                    menu = menu.item(PopupMenuItem::new(crate::tr!("新增主机…")).on_click(
-                        move |_, _window, cx| {
+                        PopupMenuItem::new(format!(
+                            "{} {}",
+                            icons::ADD,
+                            crate::tr!("新增主机到此分组…")
+                        ))
+                        .on_click(move |_, _window, cx| {
+                            let group = group.clone();
                             let w = w_add.clone();
                             super::update_root(&w, cx, move |view, _, cx| {
-                                view.model.editor = super::EditorFields::new();
+                                view.model.editor = super::EditorFields {
+                                    group,
+                                    ..super::EditorFields::new()
+                                };
                                 view.model.dialog = super::Dialog::Editor;
                                 cx.notify();
                             });
-                        },
-                    ));
+                        }),
+                    );
+                }
+                _ => {
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{} {}", icons::ADD, crate::tr!("新增主机…")))
+                            .on_click(move |_, _window, cx| {
+                                let w = w_add.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    view.model.editor = super::EditorFields::new();
+                                    view.model.dialog = super::Dialog::Editor;
+                                    cx.notify();
+                                });
+                            }),
+                    );
                 }
             }
             menu.item(
-                PopupMenuItem::new(crate::tr!("刷新延迟")).on_click(move |_, _window, cx| {
-                    let w = w_probe.clone();
-                    super::update_root(&w, cx, move |view, _, cx| {
-                        view.model.latency.probe_all(&view.model.config.hosts);
-                        view.model.last_probe = std::time::Instant::now();
-                        cx.notify();
-                    });
-                }),
+                PopupMenuItem::new(format!("{} {}", icons::REFRESH, crate::tr!("刷新延迟")))
+                    .on_click(move |_, _window, cx| {
+                        let w = w_probe.clone();
+                        super::update_root(&w, cx, move |view, _, cx| {
+                            view.model.latency.probe_all(&view.model.config.hosts);
+                            view.model.last_probe = std::time::Instant::now();
+                            cx.notify();
+                        });
+                    }),
             )
         })
     }
@@ -594,5 +651,18 @@ impl super::Model {
             }
         }
         false
+    }
+}
+
+/// 每个树节点对应的 Emoji 图标。
+fn tree_icon(key: &TreeKey) -> &'static str {
+    match key {
+        TreeKey::All => icons::ALL_HOSTS,
+        TreeKey::Favorites => icons::FAVORITES,
+        TreeKey::Recent => icons::RECENT,
+        TreeKey::Groups => icons::GROUPS,
+        TreeKey::Group(_) => icons::GROUP,
+        TreeKey::Ungrouped => icons::UNGROUPED,
+        TreeKey::Host(_) => icons::HOST,
     }
 }
