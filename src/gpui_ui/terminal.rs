@@ -19,15 +19,42 @@ use super::{
     RootView, accent, border_color, foreground, icons, motion, muted, selected_surface, surface,
 };
 
+/// ANSI 16 色（暗色主题）：高对比高饱和，保证 ls / git / vim / 提示符的彩色清晰可见。
 const PALETTE_DARK: [u32; 16] = [
-    0x2b_32_40, 0xe0_6c_75, 0x98_c3_79, 0xe5_c0_7b, 0x61_af_ef, 0xc6_78_dd, 0x56_b6_c2, 0xd7_dc_e5,
-    0x5c_66_78, 0xf2_8f_98, 0xb5_d9_94, 0xf2_d3_9b, 0x8c_c6_f8, 0xdd_a2_ef, 0x8f_d3_dc, 0xf8_f9_fa,
+    0x2b_32_40, 0xff_6b_6b, 0x51_cf_66, 0xff_c4_19, 0x5c_9c_f7, 0xda_77_f2, 0x22_d3_ee, 0xe5_e7_eb,
+    0x5c_66_78, 0xff_87_87, 0x69_db_7e, 0xff_d4_3f, 0x74_b0_fa, 0xe5_99_f7, 0x66_e3_f5, 0xf8_f9_fa,
 ];
 
+/// ANSI 16 色（亮色主题）：加深饱和度以在浅色背景上保持可读。
 const PALETTE_LIGHT: [u32; 16] = [
     0x1f_29_37, 0xc0_26_26, 0x15_80_3d, 0xa1_62_07, 0x1d_4e_d8, 0x7e_22_ce, 0x0e_74_90, 0x33_41_55,
     0x64_74_8b, 0xdc_26_26, 0x16_a3_4a, 0xb4_53_09, 0x25_63_eb, 0x93_33_ea, 0x08_91_b2, 0x0f_17_2a,
 ];
+
+/// 解析 256 色索引：0..15 走 ANSI 调色板（粗体升级为亮色），
+/// 16..231 为 6×6×6 RGB 色立方，232..255 为灰阶。
+fn palette_color(idx: u8, bold: bool, dark: bool) -> gpui::Hsla {
+    let idx = if bold && idx < 8 { idx + 8 } else { idx };
+    let hex = match idx {
+        0..=15 => {
+            let palette = if dark { &PALETTE_DARK } else { &PALETTE_LIGHT };
+            palette[usize::from(idx)]
+        }
+        16..=231 => {
+            const LEVELS: [u32; 6] = [0, 95, 135, 175, 215, 255];
+            let cube = idx - 16;
+            let r = LEVELS[usize::from(cube / 36) % 6];
+            let g = LEVELS[usize::from(cube / 6) % 6];
+            let b = LEVELS[usize::from(cube % 6)];
+            (r << 16) | (g << 8) | b
+        }
+        232..=255 => {
+            let gray = 8 + (idx - 232) * 10;
+            (u32::from(gray) << 16) | (u32::from(gray) << 8) | u32::from(gray)
+        }
+    };
+    gpui::rgb(hex).into()
+}
 
 fn color_of(attr: ColorAttribute, bold: bool, dark: bool) -> gpui::Hsla {
     match attr {
@@ -41,10 +68,7 @@ fn color_of(attr: ColorAttribute, bold: bool, dark: bool) -> gpui::Hsla {
             };
             gpui::rgb(default_fg).into()
         }
-        ColorAttribute::PaletteIndex(idx) => {
-            let palette = if dark { &PALETTE_DARK } else { &PALETTE_LIGHT };
-            gpui::rgb(palette[(idx as usize) % palette.len()]).into()
-        }
+        ColorAttribute::PaletteIndex(idx) => palette_color(idx, bold, dark),
         ColorAttribute::TrueColorWithPaletteFallback(color, _)
         | ColorAttribute::TrueColorWithDefaultFallback(color) => {
             let (r, g, b, _) = color.as_rgba_u8();
@@ -344,7 +368,7 @@ impl RootView {
                             Some(selection_bg)
                         } else if is_cursor {
                             Some(cursor_bg)
-                        } else if attrs.background() != ColorAttribute::Default {
+                        } else if attrs.reverse() || attrs.background() != ColorAttribute::Default {
                             Some(bg)
                         } else {
                             None
@@ -749,5 +773,50 @@ impl RootView {
             self.model.terminal.scroll_offset = offset.clamp(0, max as isize) as usize;
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use termwiz::color::SrgbaTuple;
+
+    #[test]
+    fn ansi_colors_are_saturated_and_bold_upgrades_to_bright() {
+        let red = gpui::Rgba::from(color_of(ColorAttribute::PaletteIndex(1), false, true));
+        let bright_red = color_of(ColorAttribute::PaletteIndex(1), true, true);
+        assert!(
+            red.r > red.g + 0.2 && red.r > red.b + 0.2,
+            "ANSI red lost: {red:?}"
+        );
+        assert!(bright_red.l > 0.6, "bold should brighten ANSI color");
+    }
+
+    #[test]
+    fn xterm_256_palette_is_not_folded_into_16_colors() {
+        // 196 是 256 色中的亮红，若按 16 取模会错误折叠成蓝色 (4)。
+        let red_256 = gpui::Rgba::from(color_of(ColorAttribute::PaletteIndex(196), false, true));
+        let blue_16 = gpui::Rgba::from(color_of(ColorAttribute::PaletteIndex(4), false, true));
+        assert!(
+            red_256.r > red_256.b + 0.2,
+            "256-color red lost: {red_256:?}"
+        );
+        assert!(blue_16.b > blue_16.r + 0.2, "ANSI blue lost: {blue_16:?}");
+
+        let gray = gpui::Rgba::from(color_of(ColorAttribute::PaletteIndex(240), false, true));
+        assert!((gray.r - gray.g).abs() < 0.01 && (gray.g - gray.b).abs() < 0.01);
+    }
+
+    #[test]
+    fn truecolor_is_preserved() {
+        let green = gpui::Rgba::from(color_of(
+            ColorAttribute::TrueColorWithDefaultFallback(SrgbaTuple(0.1, 0.9, 0.2, 1.0)),
+            false,
+            true,
+        ));
+        assert!(
+            green.g > green.r + 0.3 && green.g > green.b + 0.3,
+            "truecolor lost: {green:?}"
+        );
     }
 }
