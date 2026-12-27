@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.9.5] - 2026-12-27
+
+### Fixed
+
+- **gpui**: install native app main menu to unblock macOS menu bar
+
 ## [0.9.4] - 2026-12-27
 
 ### Fixed
