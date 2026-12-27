@@ -5,6 +5,7 @@ use gpui::prelude::*;
 mod dialogs;
 mod footer;
 mod hosts;
+mod menu;
 mod model;
 mod select;
 mod sftp;
@@ -62,6 +63,7 @@ pub fn run(ipc: Option<IpcServer>, initial_connect: Option<String>) {
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::install(cx);
+            menu::install(cx);
             let settings = config::load_settings();
             apply_appearance(&settings.appearance, cx);
             let wake_flag = Arc::new(AtomicBool::new(false));
@@ -225,7 +227,7 @@ impl RootView {
         let weak = cx.weak_entity();
         let mut view = Self {
             model,
-            weak,
+            weak: weak.clone(),
             focus_handle: cx.focus_handle(),
             search_input,
             sftp_path_input,
@@ -237,6 +239,7 @@ impl RootView {
             last_host_click: None,
         };
         view.sync_terminal_viewport(window);
+        menu::register_actions(cx, &weak);
         view
     }
 
