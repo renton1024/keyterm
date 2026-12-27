@@ -31,6 +31,14 @@ pub use self::model::{Dialog, EditorFields, Model, Notice, SettingsTab, SftpInpu
 /// 主窗口句柄，供只有 `&mut App` 的事件回调（`Button::on_click` 等）安全更新 RootView。
 static MAIN_WINDOW: Mutex<Option<AnyWindowHandle>> = Mutex::new(None);
 
+/// 拖拽调整侧栏宽度时使用的内部拖拽标记。
+struct SidebarResize;
+/// 拖拽调整 SFTP 面板宽度时使用的内部拖拽标记。
+struct SftpResize;
+
+/// 可拖拽分隔条宽度（逻辑像素）。
+const RESIZER_WIDTH: f32 = 6.0;
+
 /// 在事件回调中更新 RootView，同时提供 `&mut Window` 与 `Context<RootView>`。
 ///
 /// GPUI 分发输入事件时会把当前窗口从 `App` 中取出并压入 `window_update_stack`，
@@ -66,6 +74,7 @@ pub fn run(ipc: Option<IpcServer>, initial_connect: Option<String>) {
             menu::install(cx);
             let settings = config::load_settings();
             apply_appearance(&settings.appearance, cx);
+            theme::apply_fonts(&settings, cx);
             let wake_flag = Arc::new(AtomicBool::new(false));
             let weak_wake = Arc::clone(&wake_flag);
             if let Some(ipc) = &ipc {
@@ -133,9 +142,10 @@ pub struct RootView {
     pub sftp_path_input: Entity<gpui_kit::component::input::InputState>,
     pub sftp_inline_input: Entity<gpui_kit::component::input::InputState>,
     pub editor_inputs: EditorInputs,
+    pub editor_forward_inputs: Vec<ForwardInputs>,
     pub credential_inputs: CredentialInputs,
     pub tmux_input: Entity<gpui_kit::component::input::InputState>,
-    pub choice_selects: [select::ChoiceState; 5],
+    pub choice_selects: [select::ChoiceState; 9],
     /// 记录上一次点击的主机行，用于点击计数因重绘丢失时兜底识别双击。
     pub last_host_click: Option<(String, Instant)>,
 }
@@ -152,6 +162,14 @@ pub struct EditorInputs {
     pub note: Entity<gpui_kit::component::input::InputState>,
     pub password: Entity<gpui_kit::component::input::InputState>,
     pub passphrase: Entity<gpui_kit::component::input::InputState>,
+}
+
+/// 端口转发规则行的输入控件，按 `model.editor.forwards` 顺序一一对应。
+pub struct ForwardInputs {
+    pub bind: Entity<gpui_kit::component::input::InputState>,
+    pub listen_port: Entity<gpui_kit::component::input::InputState>,
+    pub target_host: Entity<gpui_kit::component::input::InputState>,
+    pub target_port: Entity<gpui_kit::component::input::InputState>,
 }
 
 pub struct CredentialInputs {
@@ -233,6 +251,7 @@ impl RootView {
             sftp_path_input,
             sftp_inline_input,
             editor_inputs,
+            editor_forward_inputs: Vec::new(),
             credential_inputs,
             tmux_input,
             choice_selects,
@@ -251,15 +270,66 @@ impl RootView {
     /// 终端标签栏高度 + 正文上内边距，用于窗口鼠标坐标换算。
     pub(crate) const TERMINAL_BODY_TOP: f32 = 46.0;
 
+    /// 侧栏右缘拖拽分隔条。
+    fn sidebar_resizer(&self, cx: &App) -> impl IntoElement {
+        let weak = self.weak.clone();
+        if self.model.sidebar_collapsed {
+            return div().id("gpu-sidebar-resizer-empty").hidden();
+        }
+        div()
+            .id("gpu-sidebar-resizer")
+            .w(px(6.0))
+            .h_full()
+            .flex_shrink_0()
+            .cursor_col_resize()
+            .bg(border_color(cx))
+            .on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| gpui::Empty))
+            .on_drag_move::<SidebarResize>(move |event, _window, cx| {
+                let width = event.event.position.x;
+                update_root(&weak, cx, move |view, _, cx| {
+                    view.model.sidebar_width = (width.to_f64() as f32).clamp(180.0, 440.0);
+                    cx.notify();
+                });
+            })
+    }
+
+    /// SFTP 面板左缘拖拽分隔条。
+    fn sftp_resizer(&self, window: &Window, cx: &App) -> impl IntoElement {
+        let weak = self.weak.clone();
+        if !self.model.sftp.open {
+            return div().id("gpu-sftp-resizer-empty").hidden();
+        }
+        let inner_width = window.inner_window_bounds().get_bounds().size.width;
+        div()
+            .id("gpu-sftp-resizer")
+            .w(px(6.0))
+            .h_full()
+            .flex_shrink_0()
+            .cursor_col_resize()
+            .bg(border_color(cx))
+            .on_drag(SftpResize, |_, _, _, cx| cx.new(|_| gpui::Empty))
+            .on_drag_move::<SftpResize>(move |event, _window, cx| {
+                let width = inner_width - event.event.position.x;
+                update_root(&weak, cx, move |view, _, cx| {
+                    view.model.sftp_width = (width.to_f64() as f32).clamp(300.0, 640.0);
+                    cx.notify();
+                });
+            })
+    }
+
     /// 按窗口实际可用区域同步终端行列，保证初次连接与缩放窗口时终端填满主区域。
     fn sync_terminal_viewport(&mut self, window: &Window) {
         let inner = window.inner_window_bounds().get_bounds().size;
         let sidebar = if self.model.sidebar_collapsed {
             0.0
         } else {
-            self.model.sidebar_width
+            self.model.sidebar_width + RESIZER_WIDTH
         };
-        let sftp = if self.model.sftp.open { 400.0 } else { 0.0 };
+        let sftp = if self.model.sftp.open {
+            self.model.sftp_width + RESIZER_WIDTH
+        } else {
+            0.0
+        };
         let height = (inner.height.to_f64() as f32 - Self::TERMINAL_CHROME_HEIGHT).max(0.0);
         let width =
             (inner.width.to_f64() as f32 - sidebar - sftp - Self::TERMINAL_CHROME_WIDTH).max(0.0);
@@ -302,8 +372,81 @@ impl RootView {
         }
     }
 
+    /// 同步端口转发规则行的输入控件与 `model.editor.forwards`。
+    pub fn sync_forward_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let forwards = self.model.editor.forwards.clone();
+        while self.editor_forward_inputs.len() > forwards.len() {
+            self.editor_forward_inputs.pop();
+        }
+        while self.editor_forward_inputs.len() < forwards.len() {
+            let row = ForwardInputs {
+                bind: cx.new(|cx| {
+                    gpui_kit::component::input::InputState::new(window, cx).placeholder("127.0.0.1")
+                }),
+                listen_port: cx.new(|cx| {
+                    gpui_kit::component::input::InputState::new(window, cx)
+                        .placeholder(crate::tr!("监听端口"))
+                }),
+                target_host: cx.new(|cx| {
+                    gpui_kit::component::input::InputState::new(window, cx)
+                        .placeholder(crate::tr!("目标主机"))
+                }),
+                target_port: cx.new(|cx| {
+                    gpui_kit::component::input::InputState::new(window, cx)
+                        .placeholder(crate::tr!("目标端口"))
+                }),
+            };
+            self.editor_forward_inputs.push(row);
+        }
+        for (i, forward) in forwards.iter().enumerate() {
+            let row = &self.editor_forward_inputs[i];
+            let values = [
+                (row.bind.clone(), forward.bind.clone()),
+                (
+                    row.listen_port.clone(),
+                    if forward.listen_port > 0 {
+                        forward.listen_port.to_string()
+                    } else {
+                        String::new()
+                    },
+                ),
+                (row.target_host.clone(), forward.target_host.clone()),
+                (
+                    row.target_port.clone(),
+                    if forward.target_port > 0 {
+                        forward.target_port.to_string()
+                    } else {
+                        String::new()
+                    },
+                ),
+            ];
+            for (state, value) in values {
+                if state.read(cx).value().as_ref() != value.as_str() {
+                    state.update(cx, |input, cx| input.set_value(value, window, cx));
+                }
+            }
+        }
+    }
+
+    /// 从端口转发输入控件回读到 `model.editor.forwards`。
+    pub fn read_forward_inputs(&mut self, cx: &Context<Self>) {
+        for (forward, row) in self
+            .model
+            .editor
+            .forwards
+            .iter_mut()
+            .zip(self.editor_forward_inputs.iter())
+        {
+            forward.bind = row.bind.read(cx).value().to_string();
+            forward.listen_port = row.listen_port.read(cx).value().trim().parse().unwrap_or(0);
+            forward.target_host = row.target_host.read(cx).value().to_string();
+            forward.target_port = row.target_port.read(cx).value().trim().parse().unwrap_or(0);
+        }
+    }
+
     /// 从编辑器输入控件回读到 EditorFields。
     pub fn read_editor_inputs(&mut self, cx: &Context<Self>) {
+        self.read_forward_inputs(cx);
         let f = &mut self.model.editor;
         f.name = self.editor_inputs.name.read(cx).value().to_string();
         f.host = self.editor_inputs.host.read(cx).value().to_string();
@@ -403,6 +546,11 @@ impl RootView {
                         self.model.dialog = Dialog::Editor;
                     }
                 }
+                "backspace" | "delete" => {
+                    if let Some(host) = self.model.selected_host() {
+                        self.model.dialog = Dialog::Delete(host.id);
+                    }
+                }
                 "c" => {
                     if let Some(host) = self.model.selected_host() {
                         let cmd = self.model.copy_command(host);
@@ -435,6 +583,9 @@ impl Focusable for RootView {
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let text_scale = self.model.settings.text_scale.factor().unwrap_or(1.0);
+        let zoom = self.model.settings.ui_zoom;
+        window.set_rem_size(px(16.0 * zoom * text_scale));
         self.sync_terminal_viewport(window);
         let weak = self.weak.clone();
         let view = div()
@@ -451,6 +602,7 @@ impl Render for RootView {
                 });
             })
             .child(self.sidebar(window, cx))
+            .child(self.sidebar_resizer(cx))
             .child(
                 div()
                     .id("keyterm-main")
@@ -460,6 +612,7 @@ impl Render for RootView {
                     .flex()
                     .child(self.hosts(window, cx))
                     .child(self.terminal(window, cx))
+                    .child(self.sftp_resizer(window, cx))
                     .child(self.sftp(window, cx)),
             );
 

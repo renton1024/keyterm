@@ -2,10 +2,10 @@
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
-use gpui::{Context, Window, div, px};
+use gpui::{App, Context, Window, div, px};
 use gpui_kit::component::button::{Button, ButtonVariants};
 
-use crate::model::Host;
+use crate::model::{Host, IdentityStatus, format_last_used};
 
 use super::{
     RootView, accent, border_color, chip_background, foreground, muted, selected_border,
@@ -256,11 +256,147 @@ impl RootView {
         let del_id = host.id.clone();
         let weak_copy = self.weak.clone();
         let copy_host = host.clone();
-        let identity = if host.identity.trim().is_empty() {
-            crate::tr!("默认密钥").to_string()
-        } else {
-            host.identity.clone()
+        let lat = self.model.latency.snapshot().get(&host.id).copied();
+        let latency_text = match lat {
+            Some(crate::latency::Latency::Ok(ms)) => format!("{} ms", ms / 1_000_000),
+            Some(crate::latency::Latency::Unreachable) => crate::tr!("不可达").to_string(),
+            _ => crate::tr!("探测中…").to_string(),
         };
+        let (identity_label, identity_color) = match host.identity_status() {
+            IdentityStatus::Default => (crate::tr!("默认密钥").to_string(), muted(cx)),
+            IdentityStatus::Ok => (host.identity.clone(), success(cx)),
+            IdentityStatus::Missing => (
+                format!("{} · {}", host.identity, crate::tr!("文件不存在")),
+                super::danger(cx),
+            ),
+            IdentityStatus::Insecure => (
+                format!(
+                    "{} · {}",
+                    host.identity,
+                    crate::tr!("权限过宽，建议 chmod 600")
+                ),
+                warning(cx),
+            ),
+            IdentityStatus::Invalid => (
+                format!("{} · {}", host.identity, crate::tr!("不是有效文件")),
+                super::danger(cx),
+            ),
+        };
+        let mut saved = Vec::new();
+        if host.password.as_deref().is_some_and(|v| !v.is_empty()) {
+            saved.push(crate::tr!("登录密码"));
+        }
+        if host.passphrase.as_deref().is_some_and(|v| !v.is_empty()) {
+            saved.push(crate::tr!("私钥口令"));
+        }
+        let saved_label = if saved.is_empty() {
+            crate::tr!("未保存").to_string()
+        } else {
+            saved.join("、")
+        };
+        let command = host.display_command(self.model.settings.connect_timeout);
+        let group = if host.group.trim().is_empty() {
+            crate::tr!("未分组").to_string()
+        } else {
+            host.group.clone()
+        };
+
+        let mut fields = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_xs()
+            .child(detail_field(
+                cx,
+                crate::tr!("主机地址"),
+                &host.host,
+                foreground(cx),
+            ))
+            .child(detail_field(
+                cx,
+                crate::tr!("端口 / 用户"),
+                &format!("{} / {}", host.port, host.user),
+                foreground(cx),
+            ))
+            .child(detail_field(cx, crate::tr!("分组"), &group, foreground(cx)))
+            .child(detail_field(
+                cx,
+                crate::tr!("延迟"),
+                &latency_text,
+                foreground(cx),
+            ))
+            .child(detail_field(
+                cx,
+                crate::tr!("最近连接"),
+                &format_last_used(host.last_used),
+                foreground(cx),
+            ))
+            .child(detail_field(
+                cx,
+                crate::tr!("连接次数"),
+                &host.connect_count.to_string(),
+                foreground(cx),
+            ))
+            .child(detail_field(
+                cx,
+                crate::tr!("证书 / 密钥"),
+                &identity_label,
+                identity_color,
+            ))
+            .child(detail_field(
+                cx,
+                crate::tr!("已记住凭证"),
+                &saved_label,
+                foreground(cx),
+            ));
+        if !host.jump.trim().is_empty() {
+            fields = fields.child(detail_field(
+                cx,
+                crate::tr!("跳板机"),
+                host.jump.trim(),
+                foreground(cx),
+            ));
+        }
+        if !host.forwards.is_empty() {
+            fields = fields.child(detail_field(
+                cx,
+                crate::tr!("端口转发"),
+                &host.describe_forwards(),
+                foreground(cx),
+            ));
+        }
+        if !host.extra_args.trim().is_empty() {
+            fields = fields.child(detail_field(
+                cx,
+                crate::tr!("附加参数"),
+                host.extra_args.trim(),
+                foreground(cx),
+            ));
+        }
+        if !host.note.trim().is_empty() {
+            fields = fields.child(detail_field(
+                cx,
+                crate::tr!("备注"),
+                host.note.trim(),
+                muted(cx),
+            ));
+        }
+        fields = fields.child(
+            div()
+                .pt_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_color(muted(cx)).child(crate::tr!("登录命令")))
+                .child(
+                    div()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(foreground(cx))
+                        .truncate()
+                        .child(command),
+                ),
+        );
+
         div()
             .id("gpu-host-detail")
             .flex_shrink_0()
@@ -273,88 +409,124 @@ impl RootView {
             .border_color(border_color(cx))
             .bg(surface(cx))
             .flex()
-            .justify_between()
-            .items_center()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(foreground(cx))
-                            .child(host.name.clone()),
-                    )
-                    .child(div().text_xs().text_color(muted(cx)).child(format!(
-                        "{}@{}:{}  ·  {}",
-                        host.user, host.host, host.port, identity
-                    )))
-                    .child(div().text_xs().text_color(muted(cx)).child(
-                        if host.note.trim().is_empty() {
-                            String::new()
-                        } else {
-                            host.note.clone()
-                        },
-                    )),
-            )
+            .flex_col()
+            .gap_3()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .justify_between()
                     .child(
-                        Button::new("detail-connect")
-                            .primary()
-                            .label(crate::tr!("连接"))
-                            .on_click(move |_, _window, cx| {
-                                let host = connect_host.clone();
-                                super::update_root(&weak_connect, cx, move |view, _window, cx| {
-                                    view.model.begin_connect(host);
-                                    cx.notify();
-                                });
-                            }),
+                        div()
+                            .text_base()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(foreground(cx))
+                            .child(host.name.clone()),
                     )
                     .child(
-                        Button::new("detail-copy")
-                            .label(crate::tr!("复制命令"))
-                            .on_click(move |_, _window, cx| {
-                                let host = copy_host.clone();
-                                super::update_root(&weak_copy, cx, move |view, _window, cx| {
-                                    let cmd = view.model.copy_command(host);
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd));
-                                    view.model.toast(super::Notice::ok(crate::tr!(
-                                        "已复制 ssh 命令到剪贴板"
-                                    )));
-                                    cx.notify();
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("detail-edit")
-                            .label(crate::tr!("编辑…"))
-                            .on_click(move |_, _window, cx| {
-                                let host = edit_host.clone();
-                                super::update_root(&weak_edit, cx, move |view, _window, cx| {
-                                    view.model.editor = super::EditorFields::from_host(&host);
-                                    view.model.dialog = super::Dialog::Editor;
-                                    cx.notify();
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("detail-delete")
-                            .danger()
-                            .label(crate::tr!("删除"))
-                            .on_click(move |_, _window, cx| {
-                                let id = del_id.clone();
-                                super::update_root(&weak_del, cx, move |view, _window, cx| {
-                                    view.model.dialog = super::Dialog::Delete(id);
-                                    cx.notify();
-                                });
-                            }),
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Button::new("detail-connect")
+                                    .primary()
+                                    .compact()
+                                    .label(crate::tr!("连接"))
+                                    .on_click(move |_, _window, cx| {
+                                        let host = connect_host.clone();
+                                        super::update_root(
+                                            &weak_connect,
+                                            cx,
+                                            move |view, _window, cx| {
+                                                view.model.begin_connect(host);
+                                                cx.notify();
+                                            },
+                                        );
+                                    }),
+                            )
+                            .child(
+                                Button::new("detail-copy")
+                                    .compact()
+                                    .label(crate::tr!("复制命令"))
+                                    .on_click(move |_, _window, cx| {
+                                        let host = copy_host.clone();
+                                        super::update_root(
+                                            &weak_copy,
+                                            cx,
+                                            move |view, _window, cx| {
+                                                let cmd = view.model.copy_command(host);
+                                                cx.write_to_clipboard(
+                                                    gpui::ClipboardItem::new_string(cmd),
+                                                );
+                                                view.model.toast(super::Notice::ok(crate::tr!(
+                                                    "已复制 ssh 命令到剪贴板"
+                                                )));
+                                                cx.notify();
+                                            },
+                                        );
+                                    }),
+                            )
+                            .child(
+                                Button::new("detail-edit")
+                                    .compact()
+                                    .label(crate::tr!("编辑…"))
+                                    .on_click(move |_, _window, cx| {
+                                        let host = edit_host.clone();
+                                        super::update_root(
+                                            &weak_edit,
+                                            cx,
+                                            move |view, _window, cx| {
+                                                view.model.editor =
+                                                    super::EditorFields::from_host(&host);
+                                                view.model.dialog = super::Dialog::Editor;
+                                                cx.notify();
+                                            },
+                                        );
+                                    }),
+                            )
+                            .child(
+                                Button::new("detail-delete")
+                                    .danger()
+                                    .compact()
+                                    .label(crate::tr!("删除"))
+                                    .on_click(move |_, _window, cx| {
+                                        let id = del_id.clone();
+                                        super::update_root(
+                                            &weak_del,
+                                            cx,
+                                            move |view, _window, cx| {
+                                                view.model.dialog = super::Dialog::Delete(id);
+                                                cx.notify();
+                                            },
+                                        );
+                                    }),
+                            ),
                     ),
             )
+            .child(fields)
     }
+}
+
+fn detail_field(cx: &App, label: &'static str, value: &str, color: gpui::Hsla) -> impl IntoElement {
+    div()
+        .flex()
+        .items_baseline()
+        .gap_2()
+        .child(
+            div()
+                .w(px(78.0))
+                .flex_shrink_0()
+                .text_color(muted(cx))
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(color)
+                .truncate()
+                .child(value.to_string()),
+        )
 }

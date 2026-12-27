@@ -58,6 +58,7 @@ pub struct EditorFields {
     pub group: String,
     pub jump: String,
     pub extra_args: String,
+    pub forwards: Vec<crate::model::PortForward>,
     pub note: String,
     pub favorite: bool,
     pub remember_password: bool,
@@ -75,6 +76,11 @@ impl EditorFields {
     }
 
     pub fn from_host(host: &Host) -> Self {
+        let mut extra_args = host.extra_args.clone();
+        let mut forwards = host.forwards.clone();
+        if forwards.is_empty() {
+            forwards = crate::model::extract_forwards(&mut extra_args);
+        }
         Self {
             id: host.id.clone(),
             name: host.name.clone(),
@@ -84,7 +90,8 @@ impl EditorFields {
             identity: host.identity.clone(),
             group: host.group.clone(),
             jump: host.jump.clone(),
-            extra_args: host.extra_args.clone(),
+            extra_args,
+            forwards,
             note: host.note.clone(),
             favorite: host.favorite,
             remember_password: host.password.is_some() || host.passphrase.is_some(),
@@ -134,8 +141,10 @@ impl EditorFields {
             favorite: self.favorite,
             jump: self.jump.trim().to_string(),
             extra_args: self.extra_args.clone(),
+            forwards: self.forwards.clone(),
             ..Host::default()
         };
+        host.validate()?;
         // 保留原有连接统计。
         if let Some(existing) = HOST_STATS.lock().unwrap().get(&host.id) {
             host.last_used = existing.0;
@@ -212,7 +221,10 @@ pub struct SftpState {
     pub current_dir: String,
     pub path_input: String,
     pub entries: Vec<RemoteEntry>,
-    pub selected: Option<usize>,
+    pub selected: BTreeSet<usize>,
+    pub anchor: Option<usize>,
+    pub drag_hover: bool,
+    pub last_click: Option<(String, Instant)>,
     pub error: Option<String>,
     pub transfer: TransferProgress,
     pub pending_download: Vec<RemoteEntry>,
@@ -230,7 +242,10 @@ impl Default for SftpState {
             current_dir: "/".into(),
             path_input: "/".into(),
             entries: Vec::new(),
-            selected: None,
+            selected: BTreeSet::new(),
+            anchor: None,
+            drag_hover: false,
+            last_click: None,
             error: None,
             transfer: TransferProgress::default(),
             pending_download: Vec::new(),
@@ -290,6 +305,7 @@ pub struct Model {
     pub tree_selected: Option<TreeKey>,
     pub tree_expanded: BTreeSet<TreeKey>,
     pub sidebar_width: f32,
+    pub sftp_width: f32,
     pub sidebar_collapsed: bool,
     pub latency: LatencyProber,
     pub last_probe: Instant,
@@ -364,6 +380,7 @@ impl Model {
             tree_selected: None,
             tree_expanded: BTreeSet::from([TreeKey::All, TreeKey::Groups]),
             sidebar_width: 264.0,
+            sftp_width: 400.0,
             sidebar_collapsed: false,
             latency,
             last_probe: Instant::now(),
@@ -717,7 +734,8 @@ impl Model {
         self.sftp.current_dir = cwd.clone().unwrap_or_else(|| "/".into());
         self.sftp.path_input = self.sftp.current_dir.clone();
         self.sftp.entries.clear();
-        self.sftp.selected = None;
+        self.sftp.selected.clear();
+        self.sftp.anchor = None;
         self.sftp.error = None;
         self.sftp.sync_cwd_pending = true;
         if let Some(session) = self.sessions.active_mut() {
@@ -1010,7 +1028,8 @@ impl Model {
             } => {
                 if is_active && path == self.sftp.current_dir {
                     self.sftp.entries = entries;
-                    self.sftp.selected = None;
+                    self.sftp.selected.clear();
+                    self.sftp.anchor = None;
                     self.sftp.error = error;
                 }
             }

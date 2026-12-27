@@ -1,8 +1,73 @@
 use cpui::{FileDialog, IconName, Ui};
 
-use crate::model::{Host, IdentityStatus, new_id};
+use crate::model::{ForwardKind, Host, IdentityStatus, PortForward, extract_forwards, new_id};
 
 use super::{Action, EDITOR_DIALOG, IDENTITY_FILE_DIALOG};
+
+/// 端口转发规则在表单中的字符串草稿，允许输入过程中出现空值或非法数字。
+pub(crate) struct ForwardDraft {
+    kind: ForwardKind,
+    bind: String,
+    listen_port: String,
+    target_host: String,
+    target_port: String,
+}
+
+impl ForwardDraft {
+    fn new(kind: ForwardKind) -> Self {
+        let forward = PortForward::new(kind);
+        Self {
+            kind,
+            bind: forward.bind,
+            listen_port: String::new(),
+            target_host: String::new(),
+            target_port: String::new(),
+        }
+    }
+
+    fn from_forward(forward: &PortForward) -> Self {
+        Self {
+            kind: forward.kind,
+            bind: forward.bind.clone(),
+            listen_port: if forward.listen_port > 0 {
+                forward.listen_port.to_string()
+            } else {
+                String::new()
+            },
+            target_host: forward.target_host.clone(),
+            target_port: if forward.target_port > 0 {
+                forward.target_port.to_string()
+            } else {
+                String::new()
+            },
+        }
+    }
+
+    fn to_forward(&self) -> Result<PortForward, String> {
+        let listen_port = self
+            .listen_port
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| tr!("端口转发监听端口需为 1–65535 的数字"))?;
+        let target_port = if self.kind == ForwardKind::Dynamic {
+            0
+        } else {
+            self.target_port
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| tr!("端口转发目标端口需为 1–65535 的数字"))?
+        };
+        let forward = PortForward {
+            kind: self.kind,
+            bind: self.bind.trim().to_string(),
+            listen_port,
+            target_host: self.target_host.trim().to_string(),
+            target_port,
+        };
+        forward.validate()?;
+        Ok(forward)
+    }
+}
 
 /// 新增 / 编辑表单的草稿状态，与视图一起内聚管理。
 #[derive(Default)]
@@ -20,6 +85,7 @@ pub struct EditorState {
     pub favorite: bool,
     pub jump: String,
     pub extra_args: String,
+    pub forwards: Vec<ForwardDraft>,
     pub last_used: u64,
     pub connect_count: u64,
     pub error: String,
@@ -41,6 +107,12 @@ impl EditorState {
     }
 
     pub fn from_host(host: &Host) -> Self {
+        // 兼容旧配置：若主机没有结构化规则，将 extra_args 中的 -L / -R / -D 提取出来可视化编辑。
+        let mut extra_args = host.extra_args.clone();
+        let mut forwards = host.forwards.clone();
+        if forwards.is_empty() {
+            forwards = extract_forwards(&mut extra_args);
+        }
         Self {
             id: Some(host.id.clone()),
             name: host.name.clone(),
@@ -54,7 +126,8 @@ impl EditorState {
             group: host.group.clone(),
             favorite: host.favorite,
             jump: host.jump.clone(),
-            extra_args: host.extra_args.clone(),
+            extra_args,
+            forwards: forwards.iter().map(ForwardDraft::from_forward).collect(),
             last_used: host.last_used,
             connect_count: host.connect_count,
             error: String::new(),
@@ -81,6 +154,11 @@ impl EditorState {
             Ok(p) if p > 0 => p,
             _ => return Err(tr!("端口需为 1–65535 的数字").into()),
         };
+        let forwards = self
+            .forwards
+            .iter()
+            .map(ForwardDraft::to_forward)
+            .collect::<Result<Vec<_>, _>>()?;
         let host = Host {
             id: self.id.clone().unwrap_or_else(new_id),
             name: self.name.trim().to_string(),
@@ -105,6 +183,7 @@ impl EditorState {
             favorite: self.favorite,
             jump: self.jump.trim().to_string(),
             extra_args: self.extra_args.trim().to_string(),
+            forwards,
             last_used: self.last_used,
             connect_count: self.connect_count,
         };
@@ -231,11 +310,83 @@ pub fn show(ui: &mut Ui<'_>, state: &mut EditorState) -> Action {
                     _ => {}
                 }
 
+                ui.separator();
+                ui.row()
+                    .w_fill()
+                    .items_center()
+                    .justify_between()
+                    .children(|ui| {
+                        ui.text(tr!("端口转发（可选）")).text_sm().font_medium();
+                        ui.row().gap(6).children(|ui| {
+                            if ui.button(tr!("+ 本地 -L")).small().ghost().clicked() {
+                                state.forwards.push(ForwardDraft::new(ForwardKind::Local));
+                            }
+                            if ui.button(tr!("+ 远程 -R")).small().ghost().clicked() {
+                                state.forwards.push(ForwardDraft::new(ForwardKind::Remote));
+                            }
+                            if ui.button(tr!("+ SOCKS -D")).small().ghost().clicked() {
+                                state.forwards.push(ForwardDraft::new(ForwardKind::Dynamic));
+                            }
+                        });
+                    });
+                let kind_options = [
+                    (ForwardKind::Local, tr!("本地 -L")),
+                    (ForwardKind::Remote, tr!("远程 -R")),
+                    (ForwardKind::Dynamic, tr!("动态 -D")),
+                ];
+                let mut remove_forwards = Vec::new();
+                for idx in 0..state.forwards.len() {
+                    let forward = &mut state.forwards[idx];
+                    ui.column().w_fill().gap(4).children(|ui| {
+                        ui.row().w_fill().gap(6).items_center().children(|ui| {
+                            ui.select(&mut forward.kind, &kind_options).w(112);
+                            ui.text_input(&mut forward.bind)
+                                .placeholder("127.0.0.1")
+                                .mono()
+                                .w_fill();
+                            ui.text_input(&mut forward.listen_port)
+                                .placeholder(tr!("监听端口"))
+                                .mono()
+                                .w(76);
+                            if ui
+                                .button("")
+                                .icon(IconName::Trash)
+                                .icon_only()
+                                .small()
+                                .ghost()
+                                .tooltip(tr!("删除转发"))
+                                .clicked()
+                            {
+                                remove_forwards.push(idx);
+                            }
+                        });
+                        if forward.kind != ForwardKind::Dynamic {
+                            ui.row().w_fill().gap(6).items_center().children(|ui| {
+                                ui.text_input(&mut forward.target_host)
+                                    .placeholder(tr!("目标主机"))
+                                    .mono()
+                                    .w_fill();
+                                ui.text_input(&mut forward.target_port)
+                                    .placeholder(tr!("目标端口"))
+                                    .mono()
+                                    .w(76);
+                                ui.text("").w(76);
+                            });
+                        }
+                    });
+                }
+                for idx in remove_forwards.into_iter().rev() {
+                    state.forwards.remove(idx);
+                }
+                ui.text(tr!(
+                    "本地 / 远程 / SOCKS5 转发在内置 SSH 与系统终端模式下均生效"
+                ))
+                .text_sm()
+                .muted();
+
                 field(ui, tr!("额外 SSH 参数（可选）"), |ui| {
                     ui.text_input(&mut state.extra_args)
-                        .placeholder(tr!(
-                            "-o ServerAliveInterval=60  -L 8080:localhost:80  -D 1080"
-                        ))
+                        .placeholder("-o ServerAliveInterval=60")
                         .mono()
                         .w_fill();
                 });

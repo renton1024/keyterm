@@ -4,6 +4,146 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+/// 端口转发类型：本地（`-L`）、远程（`-R`）与动态 SOCKS5（`-D`）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ForwardKind {
+    #[default]
+    Local,
+    Remote,
+    Dynamic,
+}
+
+impl ForwardKind {
+    pub fn flag(self) -> &'static str {
+        match self {
+            Self::Local => "-L",
+            Self::Remote => "-R",
+            Self::Dynamic => "-D",
+        }
+    }
+}
+
+/// 一条可视化端口转发规则，与 `extra_args` 中的 `-L` / `-R` / `-D` 等价。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct PortForward {
+    pub kind: ForwardKind,
+    pub bind: String,
+    pub listen_port: u16,
+    pub target_host: String,
+    pub target_port: u16,
+}
+
+impl PortForward {
+    /// 新建一条带默认本地绑定地址的规则。
+    pub fn new(kind: ForwardKind) -> Self {
+        Self {
+            kind,
+            bind: "127.0.0.1".into(),
+            ..Self::default()
+        }
+    }
+
+    /// 生成 OpenSSH 转发参数（不含 `-L` / `-R` / `-D` 标志）。
+    pub fn spec(&self) -> String {
+        let bind = if self.bind.trim().is_empty() {
+            "127.0.0.1"
+        } else {
+            self.bind.trim()
+        };
+        match self.kind {
+            ForwardKind::Dynamic => format!("{bind}:{}", self.listen_port),
+            ForwardKind::Local | ForwardKind::Remote => format!(
+                "{bind}:{}:{}:{}",
+                self.listen_port,
+                self.target_host.trim(),
+                self.target_port
+            ),
+        }
+    }
+
+    /// 校验绑定地址、监听端口与目标地址。
+    pub fn validate(&self) -> Result<(), String> {
+        validate_forward_address(self.bind.trim())?;
+        if self.listen_port == 0 {
+            return Err(tr!("端口转发监听端口需在 1–65535 之间").into());
+        }
+        if self.kind != ForwardKind::Dynamic {
+            validate_forward_address(self.target_host.trim())?;
+            if self.target_port == 0 {
+                return Err(tr!("端口转发目标端口需在 1–65535 之间").into());
+            }
+        }
+        Ok(())
+    }
+
+    /// 解析 `-L` / `-R` / `-D` 的参数串，供 `~/.ssh/config` 导入与旧配置迁移使用。
+    pub fn parse(flag: &str, raw: &str) -> Result<Self, String> {
+        let kind = match flag {
+            "-L" => ForwardKind::Local,
+            "-R" => ForwardKind::Remote,
+            "-D" => ForwardKind::Dynamic,
+            _ => return Err(tr!("不支持的端口转发类型").into()),
+        };
+        let spec = raw.trim();
+        let (bind, rest) = if let Some(inner) = spec.strip_prefix('[') {
+            let Some((host, rest)) = inner.split_once("]:") else {
+                return Err(tr!("端口转发格式无效").into());
+            };
+            (host.to_string(), rest)
+        } else if let Some((first, tail)) = spec.split_once(':')
+            && first.parse::<u16>().is_err()
+        {
+            (first.to_string(), tail)
+        } else {
+            ("127.0.0.1".to_string(), spec)
+        };
+        let (listen_port, target_host, target_port) = if kind == ForwardKind::Dynamic {
+            let port = rest.parse::<u16>().map_err(|_| tr!("端口转发格式无效"))?;
+            (port, String::new(), 0)
+        } else {
+            let (left, port_str) = rest
+                .rsplit_once(':')
+                .ok_or_else(|| tr!("端口转发格式无效"))?;
+            let port = port_str
+                .parse::<u16>()
+                .map_err(|_| tr!("端口转发格式无效"))?;
+            let (listen_str, host) = left
+                .split_once(':')
+                .ok_or_else(|| tr!("端口转发格式无效"))?;
+            let listen = listen_str
+                .parse::<u16>()
+                .map_err(|_| tr!("端口转发格式无效"))?;
+            (listen, host.to_string(), port)
+        };
+        let forward = Self {
+            kind,
+            bind,
+            listen_port,
+            target_host: if kind == ForwardKind::Dynamic {
+                String::new()
+            } else {
+                target_host
+            },
+            target_port,
+        };
+        forward.validate()?;
+        Ok(forward)
+    }
+}
+
+fn validate_forward_address(addr: &str) -> Result<(), String> {
+    if addr.is_empty()
+        || !addr
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_'))
+    {
+        return Err(tr!("端口转发地址包含非法字符").into());
+    }
+    Ok(())
+}
+
 /// 一台 SSH 主机的配置信息。
 /// 密码与私钥口令默认不落盘；仅在用户主动勾选「记住凭证」时明文保存到当前配置文件。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -35,8 +175,11 @@ pub struct Host {
     pub favorite: bool,
     /// 跳板机（对应 `-J`），可填本启动器中的别名或 `user@host:port`。
     pub jump: String,
-    /// 额外 ssh 参数（如 `-o ServerAliveInterval=60 -L 8080:localhost:80`）。
+    /// 额外 ssh 参数（如 `-o ServerAliveInterval=60`）。
     pub extra_args: String,
+    /// 可视化端口转发规则，对应 `-L` / `-R` / `-D`。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<PortForward>,
     /// 最近一次连接的 Unix 秒时间戳，0 表示从未连接。
     pub last_used: u64,
     /// 累计连接次数。
@@ -59,6 +202,7 @@ impl Default for Host {
             favorite: false,
             jump: String::new(),
             extra_args: String::new(),
+            forwards: Vec::new(),
             last_used: 0,
             connect_count: 0,
         }
@@ -118,7 +262,29 @@ impl Host {
             return Err(tr!("跳板机包含非法字符").into());
         }
         parse_extra_args(&self.extra_args)?;
+        for forward in &self.forwards {
+            forward.validate()?;
+        }
         Ok(())
+    }
+
+    /// 端口转发规则的多行可读描述，供详情卡片展示。
+    pub fn describe_forwards(&self) -> String {
+        self.forwards
+            .iter()
+            .map(|f| format!("{} {}", f.kind.flag(), f.spec()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// 将可视化端口转发规则展开为 OpenSSH 参数对。
+    pub fn forward_args(&self) -> Vec<String> {
+        let mut args = Vec::with_capacity(self.forwards.len() * 2);
+        for forward in &self.forwards {
+            args.push(forward.kind.flag().to_string());
+            args.push(forward.spec());
+        }
+        args
     }
 
     /// 构造 ssh 命令参数（不含密码）。
@@ -126,6 +292,7 @@ impl Host {
     pub fn ssh_args(&self, timeout_secs: u64) -> Result<Vec<String>, String> {
         self.validate()?;
         let mut args = parse_extra_args(&self.extra_args)?;
+        args.extend(self.forward_args());
         args.push("-o".into());
         args.push(format!("ConnectTimeout={timeout_secs}"));
         if self.port != 22 {
@@ -299,6 +466,51 @@ pub fn parse_extra_args(input: &str) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
+/// 从旧版 `extra_args` 中提取 `-L` / `-R` / `-D` 规则，便于在可视化编辑器中修改。
+/// 无法解析的转发参数会原样保留在 `extra_args` 中，避免破坏自定义配置。
+pub fn extract_forwards(extra_args: &mut String) -> Vec<PortForward> {
+    let Ok(args) = parse_extra_args(extra_args) else {
+        return Vec::new();
+    };
+    let mut forwards = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        let (flag, inline, paired) = if matches!(arg.as_str(), "-L" | "-R" | "-D") {
+            i += 1;
+            let Some(value) = args.get(i) else {
+                kept.push(arg.clone());
+                break;
+            };
+            (arg.as_str(), value.as_str(), true)
+        } else if (arg.starts_with("-L") || arg.starts_with("-R") || arg.starts_with("-D"))
+            && arg.len() > 2
+        {
+            (&arg[..2], &arg[2..], false)
+        } else {
+            (arg.as_str(), "", false)
+        };
+        if matches!(flag, "-L" | "-R" | "-D")
+            && let Ok(forward) = PortForward::parse(flag, inline)
+        {
+            forwards.push(forward);
+        } else {
+            kept.push(arg.clone());
+            if paired {
+                kept.push(inline.to_string());
+            }
+        }
+        i += 1;
+    }
+    *extra_args = kept
+        .iter()
+        .map(|a| posix_arg(a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    forwards
+}
+
 /// 将 Unix 秒时间戳格式化为相对时间。
 pub fn format_last_used(ts: u64) -> String {
     if ts == 0 {
@@ -350,6 +562,40 @@ pub enum TreeKey {
     Host(String),
 }
 
+/// 在系统默认浏览器中打开 OSC 8 终端超链接（仅允许安全协议）。
+pub fn open_uri(uri: &str) -> Result<(), String> {
+    let lower = uri.trim().to_ascii_lowercase();
+    if !lower.starts_with("https://")
+        && !lower.starts_with("http://")
+        && !lower.starts_with("mailto:")
+    {
+        return Err(crate::tr!("不支持的链接协议").into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(uri);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", uri]);
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(uri);
+        c
+    };
+    cmd.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| crate::tfn!("打开链接失败：{err}", err => err))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,6 +635,69 @@ mod tests {
         assert!(!json.contains("\"password\":null"));
         h.password = None;
         assert!(!h.has_saved_credentials());
+    }
+
+    #[test]
+    fn port_forwards_serialize_and_build_ssh_args() {
+        let mut h = Host {
+            name: "gw".into(),
+            host: "10.0.0.1".into(),
+            forwards: vec![
+                PortForward {
+                    kind: ForwardKind::Local,
+                    bind: "127.0.0.1".into(),
+                    listen_port: 8080,
+                    target_host: "localhost".into(),
+                    target_port: 80,
+                },
+                PortForward {
+                    kind: ForwardKind::Remote,
+                    bind: "0.0.0.0".into(),
+                    listen_port: 9000,
+                    target_host: "127.0.0.1".into(),
+                    target_port: 3000,
+                },
+                PortForward {
+                    kind: ForwardKind::Dynamic,
+                    bind: "127.0.0.1".into(),
+                    listen_port: 1080,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(h.validate().is_ok());
+        assert_eq!(
+            h.display_command(10),
+            "ssh -L 127.0.0.1:8080:localhost:80 -R 0.0.0.0:9000:127.0.0.1:3000 -D 127.0.0.1:1080 -o ConnectTimeout=10 10.0.0.1"
+        );
+        let json = serde_json::to_string(&h).unwrap();
+        let restored: Host = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.forwards, h.forwards);
+
+        h.forwards[0].listen_port = 0;
+        assert!(h.validate().is_err());
+        h.forwards[0].listen_port = 8080;
+        h.forwards[0].target_host = "bad;host".into();
+        assert!(h.validate().is_err());
+    }
+
+    #[test]
+    fn parses_and_extracts_legacy_forward_args() {
+        let local = PortForward::parse("-L", "127.0.0.1:8080:localhost:80").unwrap();
+        assert_eq!(local.kind, ForwardKind::Local);
+        assert_eq!(local.spec(), "127.0.0.1:8080:localhost:80");
+        let omitted_bind = PortForward::parse("-L", "8080:localhost:80").unwrap();
+        assert_eq!(omitted_bind.bind, "127.0.0.1");
+        let dynamic = PortForward::parse("-D", "1080").unwrap();
+        assert_eq!(dynamic.kind, ForwardKind::Dynamic);
+        assert_eq!(dynamic.spec(), "127.0.0.1:1080");
+        assert!(PortForward::parse("-L", "8080:localhost").is_err());
+
+        let mut extra = "-o ServerAliveInterval=60 -L 8080:localhost:80 -D 1080".into();
+        let forwards = extract_forwards(&mut extra);
+        assert_eq!(forwards.len(), 2);
+        assert_eq!(extra, "-o ServerAliveInterval=60");
     }
 
     #[test]

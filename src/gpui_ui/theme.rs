@@ -26,3 +26,16 @@ pub(crate) fn install(cx: &mut App) {
         theme.light_theme = light;
     }
 }
+
+/// 运行时切换界面字体与终端等宽字体，立即反映到所有 gpui-kit 控件与终端画布。
+pub(crate) fn apply_fonts(settings: &crate::config::Settings, cx: &mut App) {
+    let theme = Theme::global_mut(cx);
+    let ui = settings.ui_font.family();
+    let mono = settings.mono_font.family();
+    let dark = std::rc::Rc::make_mut(&mut theme.dark_theme);
+    dark.font_family = ui.map(Into::into);
+    dark.mono_font_family = mono.map(Into::into);
+    let light = std::rc::Rc::make_mut(&mut theme.light_theme);
+    light.font_family = ui.map(Into::into);
+    light.mono_font_family = mono.map(Into::into);
+}

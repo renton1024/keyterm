@@ -76,15 +76,23 @@ pub enum ChoiceKind {
     Language,
     ConnectionMode,
     HistorySource,
+    TextScale,
+    UiFont,
+    MonoFont,
+    Terminal,
 }
 
 impl ChoiceKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 9] = [
         Self::Backend,
         Self::Appearance,
         Self::Language,
         Self::ConnectionMode,
         Self::HistorySource,
+        Self::TextScale,
+        Self::UiFont,
+        Self::MonoFont,
+        Self::Terminal,
     ];
 
     pub fn index(self) -> usize {
@@ -94,6 +102,10 @@ impl ChoiceKind {
             Self::Language => 2,
             Self::ConnectionMode => 3,
             Self::HistorySource => 4,
+            Self::TextScale => 5,
+            Self::UiFont => 6,
+            Self::MonoFont => 7,
+            Self::Terminal => 8,
         }
     }
 
@@ -125,6 +137,41 @@ impl ChoiceKind {
                 (crate::tr!("仅本机历史文件"), "local"),
                 (crate::tr!("仅远端主机历史"), "remote"),
             ],
+            Self::TextScale => vec![
+                (crate::tr!("系统文字大小"), "system"),
+                (crate::tr!("紧凑（90%）"), "compact"),
+                (crate::tr!("标准（100%）"), "normal"),
+                (crate::tr!("大号（115%）"), "large"),
+                (crate::tr!("特大（130%）"), "xlarge"),
+            ],
+            Self::UiFont => vec![
+                (crate::tr!("系统默认"), "system"),
+                ("PingFang SC", "pingfang"),
+                ("SF Pro Text", "sfpro"),
+                ("Helvetica Neue", "helvetica"),
+                ("Arial", "arial"),
+            ],
+            Self::MonoFont => vec![
+                (crate::tr!("系统默认"), "system"),
+                ("Menlo", "menlo"),
+                ("SF Mono", "sfmono"),
+                ("Monaco", "monaco"),
+                ("JetBrains Mono", "jetbrains"),
+                ("Fira Code", "firacode"),
+                ("Consolas", "consolas"),
+                ("DejaVu Sans Mono", "dejavu"),
+            ],
+            Self::Terminal => vec![
+                (crate::tr!("自动选择"), "auto"),
+                ("iTerm2", "iterm2"),
+                ("Terminal.app", "terminal_app"),
+                ("Windows Terminal", "windows_terminal"),
+                ("PowerShell", "powershell"),
+                ("cmd.exe", "cmd"),
+                ("GNOME Terminal", "gnome"),
+                ("Konsole", "konsole"),
+                ("xterm", "xterm"),
+            ],
         }
     }
 
@@ -155,6 +202,41 @@ impl ChoiceKind {
                 crate::embedded::history::HistorySource::Both => "both",
                 crate::embedded::history::HistorySource::Local => "local",
                 crate::embedded::history::HistorySource::Remote => "remote",
+            },
+            Self::TextScale => match settings.text_scale {
+                crate::config::TextScaleMode::System => "system",
+                crate::config::TextScaleMode::Compact => "compact",
+                crate::config::TextScaleMode::Normal => "normal",
+                crate::config::TextScaleMode::Large => "large",
+                crate::config::TextScaleMode::ExtraLarge => "xlarge",
+            },
+            Self::UiFont => match settings.ui_font {
+                crate::config::UiFont::System => "system",
+                crate::config::UiFont::PingFang => "pingfang",
+                crate::config::UiFont::SFPro => "sfpro",
+                crate::config::UiFont::HelveticaNeue => "helvetica",
+                crate::config::UiFont::Arial => "arial",
+            },
+            Self::MonoFont => match settings.mono_font {
+                crate::config::MonoFont::System => "system",
+                crate::config::MonoFont::Menlo => "menlo",
+                crate::config::MonoFont::SFMono => "sfmono",
+                crate::config::MonoFont::Monaco => "monaco",
+                crate::config::MonoFont::JetBrainsMono => "jetbrains",
+                crate::config::MonoFont::FiraCode => "firacode",
+                crate::config::MonoFont::Consolas => "consolas",
+                crate::config::MonoFont::DejaVuSansMono => "dejavu",
+            },
+            Self::Terminal => match settings.terminal {
+                crate::config::TerminalChoice::Auto => "auto",
+                crate::config::TerminalChoice::Iterm2 => "iterm2",
+                crate::config::TerminalChoice::TerminalApp => "terminal_app",
+                crate::config::TerminalChoice::WindowsTerminal => "windows_terminal",
+                crate::config::TerminalChoice::Powershell => "powershell",
+                crate::config::TerminalChoice::Cmd => "cmd",
+                crate::config::TerminalChoice::GnomeTerminal => "gnome",
+                crate::config::TerminalChoice::Konsole => "konsole",
+                crate::config::TerminalChoice::Xterm => "xterm",
             },
         }
     }
@@ -224,6 +306,7 @@ impl super::RootView {
                     _ => crate::i18n::Language::System,
                 };
                 crate::i18n::set(settings.language);
+                super::menu::install(cx);
             }
             ChoiceKind::ConnectionMode => {
                 settings.connection_mode = if value == "system" {
@@ -237,6 +320,51 @@ impl super::RootView {
                     "local" => crate::embedded::history::HistorySource::Local,
                     "remote" => crate::embedded::history::HistorySource::Remote,
                     _ => crate::embedded::history::HistorySource::Both,
+                };
+            }
+            ChoiceKind::TextScale => {
+                settings.text_scale = match value {
+                    "compact" => crate::config::TextScaleMode::Compact,
+                    "normal" => crate::config::TextScaleMode::Normal,
+                    "large" => crate::config::TextScaleMode::Large,
+                    "xlarge" => crate::config::TextScaleMode::ExtraLarge,
+                    _ => crate::config::TextScaleMode::System,
+                };
+            }
+            ChoiceKind::UiFont => {
+                settings.ui_font = match value {
+                    "pingfang" => crate::config::UiFont::PingFang,
+                    "sfpro" => crate::config::UiFont::SFPro,
+                    "helvetica" => crate::config::UiFont::HelveticaNeue,
+                    "arial" => crate::config::UiFont::Arial,
+                    _ => crate::config::UiFont::System,
+                };
+                super::theme::apply_fonts(settings, cx);
+            }
+            ChoiceKind::MonoFont => {
+                settings.mono_font = match value {
+                    "menlo" => crate::config::MonoFont::Menlo,
+                    "sfmono" => crate::config::MonoFont::SFMono,
+                    "monaco" => crate::config::MonoFont::Monaco,
+                    "jetbrains" => crate::config::MonoFont::JetBrainsMono,
+                    "firacode" => crate::config::MonoFont::FiraCode,
+                    "consolas" => crate::config::MonoFont::Consolas,
+                    "dejavu" => crate::config::MonoFont::DejaVuSansMono,
+                    _ => crate::config::MonoFont::System,
+                };
+                super::theme::apply_fonts(settings, cx);
+            }
+            ChoiceKind::Terminal => {
+                settings.terminal = match value {
+                    "iterm2" => crate::config::TerminalChoice::Iterm2,
+                    "terminal_app" => crate::config::TerminalChoice::TerminalApp,
+                    "windows_terminal" => crate::config::TerminalChoice::WindowsTerminal,
+                    "powershell" => crate::config::TerminalChoice::Powershell,
+                    "cmd" => crate::config::TerminalChoice::Cmd,
+                    "gnome" => crate::config::TerminalChoice::GnomeTerminal,
+                    "konsole" => crate::config::TerminalChoice::Konsole,
+                    "xterm" => crate::config::TerminalChoice::Xterm,
+                    _ => crate::config::TerminalChoice::Auto,
                 };
             }
         }

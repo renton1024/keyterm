@@ -112,6 +112,7 @@ impl RootView {
 
     fn editor_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_editor_inputs(window, cx);
+        self.sync_forward_inputs(window, cx);
         let weak = self.weak.clone();
         let weak_identity = self.weak.clone();
         let weak_cancel = self.weak.clone();
@@ -126,6 +127,19 @@ impl RootView {
             .as_ref()
             .filter(|n| n.error)
             .map(|n| n.message.clone());
+        let key_status = crate::model::Host {
+            identity: self.model.editor.identity.clone(),
+            ..Default::default()
+        }
+        .identity_status();
+        let key_hint = match key_status {
+            crate::model::IdentityStatus::Default | crate::model::IdentityStatus::Ok => None,
+            crate::model::IdentityStatus::Missing => Some(crate::tr!("私钥文件不存在，请检查路径")),
+            crate::model::IdentityStatus::Insecure => {
+                Some(crate::tr!("私钥权限过宽，建议执行 chmod 600"))
+            }
+            crate::model::IdentityStatus::Invalid => Some(crate::tr!("私钥路径不是有效文件")),
+        };
         let mut body = div()
             .flex()
             .flex_col()
@@ -191,6 +205,14 @@ impl RootView {
                             }),
                     ),
             )
+            .when_some(key_hint, |this, hint| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .text_color(super::warning(cx))
+                        .child(hint.to_string()),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -206,6 +228,7 @@ impl RootView {
                         self.editor_inputs.jump.clone(),
                     ))),
             )
+            .child(self.forward_rows(cx))
             .child(self.field(
                 cx,
                 crate::tr!("额外 SSH 参数（可选）"),
@@ -231,38 +254,64 @@ impl RootView {
         let remember = self.model.editor.remember_password;
         let weak_fav = self.weak.clone();
         let weak_rem = self.weak.clone();
-        body = body.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_4()
-                .child(
-                    Checkbox::new("editor-favorite")
-                        .label(crate::tr!("收藏主机"))
-                        .checked(favorite)
-                        .on_click(move |checked, _window, cx| {
-                            let checked = *checked;
-                            super::update_root(&weak_fav, cx, move |view, _window, cx| {
-                                view.model.editor.favorite = checked;
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Checkbox::new("editor-remember")
-                        .label(crate::tr!(
-                            "记住密码与私钥口令（明文保存到当前配置文件，下次自动登录）"
-                        ))
-                        .checked(remember)
-                        .on_click(move |checked, _window, cx| {
-                            let checked = *checked;
-                            super::update_root(&weak_rem, cx, move |view, _window, cx| {
-                                view.model.editor.remember_password = checked;
-                                cx.notify();
-                            });
-                        }),
-                ),
-        );
+        let weak_clear = self.weak.clone();
+        let has_credentials = remember
+            || !self.model.editor.password.is_empty()
+            || !self.model.editor.passphrase.is_empty();
+        let mut options_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_4()
+            .child(
+                Checkbox::new("editor-favorite")
+                    .label(crate::tr!("收藏主机"))
+                    .checked(favorite)
+                    .on_click(move |checked, _window, cx| {
+                        let checked = *checked;
+                        super::update_root(&weak_fav, cx, move |view, _window, cx| {
+                            view.model.editor.favorite = checked;
+                            cx.notify();
+                        });
+                    }),
+            )
+            .child(
+                Checkbox::new("editor-remember")
+                    .label(crate::tr!(
+                        "记住密码与私钥口令（明文保存到当前配置文件，下次自动登录）"
+                    ))
+                    .checked(remember)
+                    .on_click(move |checked, _window, cx| {
+                        let checked = *checked;
+                        super::update_root(&weak_rem, cx, move |view, _window, cx| {
+                            view.model.editor.remember_password = checked;
+                            cx.notify();
+                        });
+                    }),
+            );
+        if has_credentials {
+            options_row = options_row.child(
+                Button::new("editor-clear-credentials")
+                    .ghost()
+                    .compact()
+                    .label(crate::tr!("清除已保存凭证"))
+                    .on_click(move |_, _window, cx| {
+                        super::update_root(&weak_clear, cx, move |view, window, cx| {
+                            view.model.editor.password.clear();
+                            view.model.editor.passphrase.clear();
+                            view.model.editor.remember_password = false;
+                            view.editor_inputs
+                                .password
+                                .update(cx, |i, cx| i.set_value("", window, cx));
+                            view.editor_inputs
+                                .passphrase
+                                .update(cx, |i, cx| i.set_value("", window, cx));
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
+        body = body.child(options_row);
         if let Some(err) = error {
             body = body.child(div().text_xs().text_color(super::danger(cx)).child(err));
         }
@@ -295,6 +344,130 @@ impl RootView {
                         }),
                 ),
         )
+    }
+
+    /// 端口转发可视化编辑区：增删规则、切换 -L / -R / -D 类型。
+    fn forward_rows(&self, cx: &App) -> impl IntoElement {
+        use crate::model::ForwardKind;
+
+        let forwards = self.model.editor.forwards.clone();
+        let mut section = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(muted(cx))
+                        .child(crate::tr!("端口转发（可选）")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .child(self.forward_add_button(
+                            "fwd-add-local",
+                            ForwardKind::Local,
+                            crate::tr!("+ 本地 -L"),
+                        ))
+                        .child(self.forward_add_button(
+                            "fwd-add-remote",
+                            ForwardKind::Remote,
+                            crate::tr!("+ 远程 -R"),
+                        ))
+                        .child(self.forward_add_button(
+                            "fwd-add-dynamic",
+                            ForwardKind::Dynamic,
+                            crate::tr!("+ SOCKS -D"),
+                        )),
+                ),
+        );
+        for (idx, forward) in forwards.iter().enumerate() {
+            let kind = forward.kind;
+            let weak_kind = self.weak.clone();
+            let weak_del = self.weak.clone();
+            let rows = &self.editor_forward_inputs[idx];
+            let kind_label = match kind {
+                ForwardKind::Local => crate::tr!("本地 -L"),
+                ForwardKind::Remote => crate::tr!("远程 -R"),
+                ForwardKind::Dynamic => crate::tr!("动态 -D"),
+            };
+            let mut row = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new(gpui::ElementId::Name(format!("fwd-kind-{idx}").into()))
+                        .compact()
+                        .label(kind_label)
+                        .on_click(move |_, _, cx| {
+                            super::update_root(&weak_kind, cx, move |view, _, cx| {
+                                view.read_forward_inputs(cx);
+                                if let Some(rule) = view.model.editor.forwards.get_mut(idx) {
+                                    rule.kind = match rule.kind {
+                                        ForwardKind::Local => ForwardKind::Remote,
+                                        ForwardKind::Remote => ForwardKind::Dynamic,
+                                        ForwardKind::Dynamic => ForwardKind::Local,
+                                    };
+                                }
+                                cx.notify();
+                            });
+                        }),
+                )
+                .child(div().w(px(116.0)).child(Input::new(&rows.bind)))
+                .child(div().w(px(76.0)).child(Input::new(&rows.listen_port)));
+            if kind != ForwardKind::Dynamic {
+                row = row
+                    .child(div().flex_1().child(Input::new(&rows.target_host)))
+                    .child(div().w(px(76.0)).child(Input::new(&rows.target_port)));
+            }
+            row = row.child(
+                Button::new(gpui::ElementId::Name(format!("fwd-del-{idx}").into()))
+                    .ghost()
+                    .compact()
+                    .label("×")
+                    .tooltip(crate::tr!("删除转发"))
+                    .on_click(move |_, _, cx| {
+                        super::update_root(&weak_del, cx, move |view, _, cx| {
+                            view.read_forward_inputs(cx);
+                            if idx < view.model.editor.forwards.len() {
+                                view.model.editor.forwards.remove(idx);
+                            }
+                            cx.notify();
+                        });
+                    }),
+            );
+            section = section.child(row);
+        }
+        section.child(div().text_xs().text_color(muted(cx)).child(crate::tr!(
+            "本地 / 远程 / SOCKS5 转发在内置 SSH 与系统终端模式下均生效"
+        )))
+    }
+
+    fn forward_add_button(
+        &self,
+        id: &'static str,
+        kind: crate::model::ForwardKind,
+        label: &'static str,
+    ) -> impl IntoElement {
+        let weak = self.weak.clone();
+        Button::new(id)
+            .compact()
+            .ghost()
+            .label(label)
+            .on_click(move |_, _, cx| {
+                super::update_root(&weak, cx, move |view, _, cx| {
+                    view.read_forward_inputs(cx);
+                    view.model
+                        .editor
+                        .forwards
+                        .push(crate::model::PortForward::new(kind));
+                    cx.notify();
+                });
+            })
     }
 
     fn credential_dialog(
@@ -472,15 +645,30 @@ impl RootView {
                         super::select::ChoiceKind::Language,
                         crate::tr!("界面语言"),
                     ))
+                    .child(self.select_row(
+                        cx,
+                        super::select::ChoiceKind::TextScale,
+                        crate::tr!("界面文字大小"),
+                    ))
+                    .child(self.select_row(
+                        cx,
+                        super::select::ChoiceKind::UiFont,
+                        crate::tr!("界面字体"),
+                    ))
+                    .child(self.select_row(
+                        cx,
+                        super::select::ChoiceKind::MonoFont,
+                        crate::tr!("终端等宽字体"),
+                    ))
                     .child(self.choice_row(
                         cx,
                         crate::tr!("界面缩放"),
-                        format!("{zoom:.2}x"),
+                        format!("{:.0}%", zoom * 100.0),
                         "switch-zoom",
                         move |_, _window, cx| {
                             super::update_root(&weak_zoom, cx, |view, _window, cx| {
-                                let next = (view.model.settings.ui_zoom + 0.1).min(1.5);
-                                view.model.settings.ui_zoom = if next > 1.45 { 1.0 } else { next };
+                                let next = (view.model.settings.ui_zoom + 0.05).min(1.25);
+                                view.model.settings.ui_zoom = if next > 1.24 { 0.85 } else { next };
                                 view.model.save_settings();
                                 cx.notify();
                             });
@@ -498,6 +686,11 @@ impl RootView {
                         cx,
                         super::select::ChoiceKind::ConnectionMode,
                         crate::tr!("连接方式"),
+                    ))
+                    .child(self.select_row(
+                        cx,
+                        super::select::ChoiceKind::Terminal,
+                        crate::tr!("终端程序"),
                     ))
                     .child(
                         Checkbox::new("settings-probe")
@@ -587,7 +780,48 @@ impl RootView {
                     ))
                     .child(div().text_xs().text_color(muted(cx)).child(crate::tr!(
                         "支持鼠标上报、OSC 52 剪贴板、OSC 8 链接、拖选复制与 ⌘/Ctrl+滚轮缩放"
-                    )));
+                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(crate::tr!("快捷键")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(muted(cx))
+                            .child(format!(
+                                "⌘N / ⌘E / ⌘⌫  ·  {}",
+                                crate::tr!("新增 / 编辑 / 删除主机")
+                            ))
+                            .child(format!("⌘F / ⌘R  ·  {}", crate::tr!("搜索主机 / 刷新延迟")))
+                            .child(format!(
+                                "⌘C / ⌘,  ·  {}",
+                                crate::tr!("复制 ssh 命令 / 打开设置")
+                            ))
+                            .child(format!("⌘0  ·  {}", crate::tr!("恢复终端默认字号")))
+                            .child(format!("⌘W  ·  {}", crate::tr!("关闭当前终端会话")))
+                            .child(format!(
+                                "⌘⇧S  ·  {}",
+                                crate::tr!("打开 / 关闭 SFTP 文件管理器")
+                            ))
+                            .child(format!(
+                                "⌘T / ⌘⇧T  ·  {}",
+                                crate::tr!("切换 / 新建 tmux 会话")
+                            ))
+                            .child(format!(
+                                "↑↓ / Tab / →  ·  {}",
+                                crate::tr!("选择并接受历史命令提示")
+                            ))
+                            .child(format!(
+                                "↑↓ / ←→ / Enter  ·  {}",
+                                crate::tr!("在主机树中浏览、展开与连接")
+                            )),
+                    );
             }
         }
         let weak_close = self.weak.clone();
@@ -596,6 +830,10 @@ impl RootView {
         let weak_load_config = self.weak.clone();
         let weak_reset_config = self.weak.clone();
         let weak_ssh_import = self.weak.clone();
+        let weak_ssh_import_from = self.weak.clone();
+        let config_path_str = crate::config::hosts_path(&self.model.settings)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "hosts.json".into());
         body.child(
             div()
                 .flex()
@@ -695,6 +933,32 @@ impl RootView {
                                         },
                                     );
                                 }),
+                        )
+                        .child(
+                            Button::new("settings-import-ssh-config-from")
+                                .compact()
+                                .label(crate::tr!("导入其他 SSH 配置…"))
+                                .on_click(move |_, _window, cx| {
+                                    let weak = weak_ssh_import_from.clone();
+                                    cx.spawn(async move |cx| {
+                                        let picked = rfd::FileDialog::new().pick_file();
+                                        if let Some(path) = picked {
+                                            let _ = weak.update(cx, |view, cx| {
+                                                view.model.import_ssh_config(Some(path));
+                                                cx.notify();
+                                            });
+                                        }
+                                    })
+                                    .detach();
+                                }),
+                        )
+                        .child(
+                            Button::new("settings-open-config-dir")
+                                .compact()
+                                .label(crate::tr!("打开配置所在目录"))
+                                .on_click(move |_, _window, _cx| {
+                                    crate::config::reveal_in_file_manager(&config_path_str);
+                                }),
                         ),
                 )
                 .child(
@@ -768,6 +1032,37 @@ impl RootView {
                     .text_xs()
                     .text_color(muted(cx))
                     .child(crate::tr!("原生 Rust 桌面 SSH 客户端：内置 SSH 客户端、SFTP 文件管理器、tmux、多语言，支持 GPUI 与 cpui 两套独立渲染前端。")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(
+                        crate::tr!("内置客户端"),
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(muted(cx))
+                            .child("russh · termwiz · russh-sftp · ssh2-config"),
+                    )
+                    .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(
+                        crate::tr!("开源许可"),
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted(cx))
+                            .child("MIT License  © 2026 renton"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted(cx))
+                            .child("GPUI Kit (github.com/longbridge/gpui-kit) · cpui (github.com/DEEIX-AI/cpui)"),
+                    ),
             )
             .child(
                 div()

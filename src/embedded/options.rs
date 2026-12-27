@@ -68,7 +68,8 @@ impl SshOptions {
         };
         opts.add_jumps(host.jump.trim())?;
 
-        let args = parse_extra_args(&host.extra_args)?;
+        let mut args = parse_extra_args(&host.extra_args)?;
+        args.extend(host.forward_args());
         let mut i = 0;
         while i < args.len() {
             let arg = args[i].as_str();
@@ -463,6 +464,43 @@ mod tests {
                 listen_port: 1080
             }]
         );
+    }
+
+    #[test]
+    fn resolves_structured_forwards() {
+        use crate::model::{ForwardKind, PortForward};
+
+        let mut h = host("-o ServerAliveInterval=20");
+        h.forwards = vec![
+            PortForward {
+                kind: ForwardKind::Local,
+                bind: "127.0.0.1".into(),
+                listen_port: 8080,
+                target_host: "localhost".into(),
+                target_port: 80,
+            },
+            PortForward {
+                kind: ForwardKind::Remote,
+                bind: "0.0.0.0".into(),
+                listen_port: 9000,
+                target_host: "127.0.0.1".into(),
+                target_port: 3000,
+            },
+            PortForward {
+                kind: ForwardKind::Dynamic,
+                bind: "127.0.0.1".into(),
+                listen_port: 1080,
+                ..Default::default()
+            },
+        ];
+        let opts = SshOptions::resolve(&h, 10).unwrap();
+        assert_eq!(opts.local_forwards.len(), 1);
+        assert_eq!(opts.local_forwards[0].listen_port, 8080);
+        assert_eq!(opts.remote_forwards.len(), 1);
+        assert_eq!(opts.remote_forwards[0].target_port, 3000);
+        assert_eq!(opts.dynamic_forwards.len(), 1);
+        assert_eq!(opts.dynamic_forwards[0].listen_port, 1080);
+        assert_eq!(opts.keepalive_interval, Some(Duration::from_secs(20)));
     }
 
     #[test]

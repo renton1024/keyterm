@@ -41,6 +41,8 @@ russh-sftp = "4.0"
 termwiz = "0.23.3"
 # OSC 52 剪贴板写回的 base64 编解码
 base64 = "0.22"
+# SFTP 文件列表本地时间显示
+time = { version = "0.3", features = ["local-offset", "formatting", "macros"] }
 
 # gpui_platform_web 0.3.0 将 unicode-properties 锁死为 =0.1.3，
 # 与 cpui-render 的 ^0.1.5 冲突；放宽为 0.1.3（仅 wasm 目标使用）。

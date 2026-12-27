@@ -494,7 +494,7 @@ impl Launcher {
                 }
             }
             TerminalAction::OpenSftp => self.open_sftp_for_active(),
-            TerminalAction::OpenLink(uri) => match open_uri(&uri) {
+            TerminalAction::OpenLink(uri) => match crate::model::open_uri(&uri) {
                 Ok(()) => {}
                 Err(err) => toasts.push(Notice::danger(err)),
             },
@@ -560,38 +560,4 @@ impl Launcher {
             }
         }
     }
-}
-
-/// 打开终端 OSC 8 超链接；仅允许常见安全协议，避免执行任意本地命令。
-fn open_uri(uri: &str) -> Result<(), String> {
-    let lower = uri.trim().to_ascii_lowercase();
-    if !lower.starts_with("https://")
-        && !lower.starts_with("http://")
-        && !lower.starts_with("mailto:")
-    {
-        return Err(tr!("不支持的链接协议").into());
-    }
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("open");
-        c.arg(uri);
-        c
-    };
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", "", uri]);
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut cmd = {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(uri);
-        c
-    };
-    cmd.stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|err| tfn!("打开链接失败：{err}", err => err))
 }

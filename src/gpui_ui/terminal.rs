@@ -3,8 +3,9 @@
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Div, HighlightStyle, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, StyledText, Window, div, px,
+    Context, Div, FontStyle, HighlightStyle, KeyDownEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, StrikethroughStyle,
+    StyledText, UnderlineStyle, Window, div, px,
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -299,11 +300,17 @@ impl RootView {
                     let cell = &cells[col];
                     let attrs = cell.attrs();
                     let bold = attrs.intensity() == Intensity::Bold;
-                    let fg = color_of(attrs.foreground(), bold, dark);
-                    let bg = match attrs.background() {
+                    let base_fg = color_of(attrs.foreground(), bold, dark);
+                    let base_bg = match attrs.background() {
                         ColorAttribute::Default => term_bg,
                         other => color_of(other, false, dark),
                     };
+                    let (fg, bg) = if attrs.reverse() {
+                        (base_bg, base_fg)
+                    } else {
+                        (base_fg, base_bg)
+                    };
+                    let link = attrs.hyperlink().is_some();
                     let selected = sel_range.is_some_and(|(a, b)| col >= a && col < b);
                     let is_cursor = cursor_visible
                         && logical_row == start.saturating_add(cursor_row)
@@ -335,7 +342,31 @@ impl RootView {
                     if bold {
                         style.font_weight = Some(gpui::FontWeight::SEMIBOLD);
                     }
-                    if style.color.is_some() || style.background_color.is_some() || bold {
+                    if attrs.italic() {
+                        style.font_style = Some(FontStyle::Italic);
+                    }
+                    if attrs.strikethrough() {
+                        style.strikethrough = Some(StrikethroughStyle {
+                            thickness: px(1.0),
+                            ..Default::default()
+                        });
+                    }
+                    if link || attrs.underline() != termwiz::cell::Underline::None {
+                        style.underline = Some(UnderlineStyle {
+                            thickness: px(1.0),
+                            ..Default::default()
+                        });
+                        if link {
+                            style.color = Some(accent(cx));
+                        }
+                    }
+                    if style.color.is_some()
+                        || style.background_color.is_some()
+                        || bold
+                        || style.underline.is_some()
+                        || style.strikethrough.is_some()
+                        || style.font_style.is_some()
+                    {
                         highlights.push((byte_start..byte_end, style));
                     }
                     col += text.chars().count().max(1);
@@ -545,6 +576,17 @@ impl RootView {
         let screen_row =
             logical_row.saturating_sub(session.screen.total_lines().saturating_sub(rows as usize));
         let mouse_active = session.screen.mouse_mode() != MouseMode::None;
+        if pressed
+            && click_count == 1
+            && (!mouse_active || modifiers.platform)
+            && let Some(uri) = session.screen.hyperlink_at(logical_row, col)
+        {
+            if let Err(err) = crate::model::open_uri(&uri) {
+                self.model.toast(super::Notice::err(err));
+            }
+            cx.notify();
+            return;
+        }
         if mouse_active && !modifiers.shift {
             let kind = match pressed {
                 true => match modifiers {

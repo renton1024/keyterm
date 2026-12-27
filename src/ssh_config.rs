@@ -3,9 +3,9 @@
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use ssh2_config::{HostParams, ParseRule, SshConfig};
+use ssh2_config::{ForwardDestination, ForwardListen, HostParams, ParseRule, SshConfig};
 
-use crate::model::{Host, expand_home, new_id};
+use crate::model::{ForwardKind, Host, PortForward, expand_home, new_id};
 
 /// 用户主目录下的 `~/.ssh/config`。
 pub fn default_path() -> Option<PathBuf> {
@@ -88,15 +88,29 @@ fn from_ssh_config(ssh_config: &SshConfig) -> (Vec<Host>, usize) {
 }
 
 fn into_host(alias: &str, params: &HostParams) -> Option<Host> {
-    let mut extra = Vec::new();
-    if let Some(forward) = params.local_forward.first() {
-        extra.push(format!("-L {}", forward));
+    let mut forwards = Vec::new();
+    if let Some(forward) = params.local_forward.first()
+        && let Some(rule) = from_ssh2_forward(
+            ForwardKind::Local,
+            &forward.listen,
+            Some(&forward.destination),
+        )
+    {
+        forwards.push(rule);
     }
-    if let Some(forward) = params.remote_forward.first() {
-        extra.push(format!("-R {}", forward));
+    if let Some(forward) = params.remote_forward.first()
+        && let Some(rule) = from_ssh2_forward(
+            ForwardKind::Remote,
+            &forward.listen,
+            forward.destination.as_ref(),
+        )
+    {
+        forwards.push(rule);
     }
-    if let Some(forward) = params.dynamic_forward.first() {
-        extra.push(format!("-D {}", forward));
+    if let Some(listen) = params.dynamic_forward.first()
+        && let Some(rule) = from_ssh2_forward(ForwardKind::Dynamic, listen, None)
+    {
+        forwards.push(rule);
     }
     let jump = params
         .proxy_jump
@@ -115,6 +129,7 @@ fn into_host(alias: &str, params: &HostParams) -> Option<Host> {
         .as_ref()
         .and_then(|files| files.first())
         .map(|p| expand_home(&p.display().to_string()));
+    let mut extra = Vec::new();
     let mut note = tr!("从 OpenSSH config 导入").to_string();
     if let Some(cert) = certificate {
         note.push_str(&tf!(" · 证书 {}", cert));
@@ -135,6 +150,7 @@ fn into_host(alias: &str, params: &HostParams) -> Option<Host> {
         extra.push("-X".into());
     }
 
+    let extra_args = extra.join(" ");
     let host = Host {
         id: new_id(),
         name: alias.to_string(),
@@ -146,13 +162,48 @@ fn into_host(alias: &str, params: &HostParams) -> Option<Host> {
         user: params.user.clone().unwrap_or_default(),
         identity,
         jump,
-        extra_args: extra.join(" "),
+        extra_args,
+        forwards,
         group: "SSH Config".into(),
         note,
         ..Default::default()
     };
     host.validate().ok()?;
     Some(host)
+}
+
+/// 将 `ssh2-config` 的强类型转发指令转换为可视化端口转发规则。
+fn from_ssh2_forward(
+    kind: ForwardKind,
+    listen: &ForwardListen,
+    dest: Option<&ForwardDestination>,
+) -> Option<PortForward> {
+    let (bind, listen_port) = match listen {
+        ForwardListen::Port(port) => ("127.0.0.1".to_string(), *port),
+        ForwardListen::Host { host, port } => (
+            if host.is_empty() {
+                "127.0.0.1".to_string()
+            } else {
+                host.clone()
+            },
+            *port,
+        ),
+        ForwardListen::UnixSocket(_) => return None,
+    };
+    let (target_host, target_port) = match kind {
+        ForwardKind::Dynamic => (String::new(), 0),
+        _ => match dest {
+            Some(ForwardDestination::Host { host, port }) => (host.clone(), *port),
+            _ => return None,
+        },
+    };
+    Some(PortForward {
+        kind,
+        bind,
+        listen_port,
+        target_host,
+        target_port,
+    })
 }
 
 #[cfg(test)]
@@ -224,6 +275,9 @@ Match host app.example.com
         let (hosts, _) = parse(text);
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].name, "gateway");
-        assert!(hosts[0].extra_args.contains("-L 8080"));
+        assert_eq!(hosts[0].forwards.len(), 1);
+        assert_eq!(hosts[0].forwards[0].listen_port, 8080);
+        assert_eq!(hosts[0].forwards[0].target_host, "127.0.0.1");
+        assert_eq!(hosts[0].forwards[0].target_port, 80);
     }
 }

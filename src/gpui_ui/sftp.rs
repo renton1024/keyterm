@@ -1,13 +1,14 @@
-//! GPUI 前端右侧 SFTP 文件管理器面板（原生 gpui-component 控件）。
+//! GPUI 前端右侧 SFTP 文件管理器面板（原生 gpui-kit 控件）。
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
 use std::path::PathBuf;
 
-use gpui::{Context, MouseButton, Window, div, px};
+use gpui::{Context, ExternalPaths, MouseButton, Window, div, px};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
+    menu::{ContextMenuExt as _, PopupMenuItem},
     progress::Progress,
 };
 
@@ -39,6 +40,19 @@ fn format_permissions(bits: Option<u32>, is_dir: bool) -> String {
     s
 }
 
+fn format_modified(ts: Option<u64>) -> String {
+    let Some(ts) = ts else {
+        return String::new();
+    };
+    use time::macros::format_description;
+    let format = format_description!("[year]-[month]-[day] [hour]:[minute]");
+    let Ok(utc) = time::OffsetDateTime::from_unix_timestamp(ts as i64) else {
+        return String::new();
+    };
+    let offset = time::UtcOffset::local_offset_at(utc).unwrap_or(time::UtcOffset::UTC);
+    utc.to_offset(offset).format(format).unwrap_or_default()
+}
+
 impl RootView {
     pub fn sftp(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.model.sftp.open {
@@ -50,17 +64,60 @@ impl RootView {
         if self.model.sftp.path_input != path_value {
             self.model.sftp.path_input = path_value;
         }
+        let drop_active = self.model.sftp.drag_hover;
         let mut col = div()
             .id("gpu-sftp")
-            .w(px(400.0))
+            .w(px(self.model.sftp_width))
             .min_w(px(300.0))
             .h_full()
             .flex_shrink_0()
             .flex()
             .flex_col()
             .border_l_1()
-            .border_color(border_color(cx))
-            .bg(cx.theme().colors.background)
+            .border_color(if drop_active {
+                accent(cx)
+            } else {
+                border_color(cx)
+            })
+            .bg(if drop_active {
+                cx.theme().colors.list_active
+            } else {
+                cx.theme().colors.background
+            })
+            .can_drop(|value, _, _| value.is::<ExternalPaths>())
+            .on_drag_move::<ExternalPaths>({
+                let weak = weak.clone();
+                move |_, _, cx| {
+                    super::update_root(&weak, cx, |view, _, cx| {
+                        if !view.model.sftp.drag_hover {
+                            view.model.sftp.drag_hover = true;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .on_file_drop_exit({
+                let weak = weak.clone();
+                move |_, _, cx| {
+                    super::update_root(&weak, cx, |view, _, cx| {
+                        if view.model.sftp.drag_hover {
+                            view.model.sftp.drag_hover = false;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .on_drop::<ExternalPaths>({
+                let weak = weak.clone();
+                move |paths: &ExternalPaths, _, cx| {
+                    let paths: Vec<PathBuf> = paths.paths().to_vec();
+                    super::update_root(&weak, cx, move |view, _, cx| {
+                        view.model.sftp.drag_hover = false;
+                        view.model.sftp_upload(paths, true);
+                        cx.notify();
+                    });
+                }
+            })
             .child(
                 div()
                     .flex()
@@ -116,124 +173,146 @@ impl RootView {
             });
 
         let weak_upload = self.weak.clone();
+        let weak_upload_dir = self.weak.clone();
         let weak_download = self.weak.clone();
         let weak_mkdir = self.weak.clone();
         let weak_rename = self.weak.clone();
         let weak_delete = self.weak.clone();
         let weak_cancel = self.weak.clone();
         let weak_sync = self.weak.clone();
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_3()
-                .pb_2()
-                .child(
-                    Button::new("sftp-upload")
-                        .compact()
-                        .label(crate::tr!("上传"))
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_upload, cx, |view, _window, cx| {
-                                view.model.dialog = Dialog::SftpFilePicker(false);
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Button::new("sftp-download")
-                        .compact()
-                        .label(crate::tr!("下载"))
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_download, cx, |view, _window, cx| {
-                                let entries = view.model.sftp.selected_entries();
-                                if !entries.is_empty() {
-                                    view.model.sftp.pending_download = entries;
-                                    view.model.dialog = Dialog::SftpDownload;
-                                }
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Button::new("sftp-mkdir")
-                        .compact()
-                        .label(crate::tr!("新建目录"))
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_mkdir, cx, |view, window, cx| {
-                                view.model.sftp.input_text.clear();
-                                view.sftp_inline_input
-                                    .update(cx, |i, cx| i.set_value("", window, cx));
-                                view.model.dialog = Dialog::SftpInput(SftpInputKind::Mkdir);
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Button::new("sftp-rename")
-                        .compact()
-                        .label(crate::tr!("重命名"))
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_rename, cx, |view, window, cx| {
-                                if let Some(entry) = view.model.sftp.selected_entry().cloned() {
-                                    view.model.sftp.input_text = entry.name.clone();
-                                    view.sftp_inline_input.update(cx, |i, cx| {
-                                        i.set_value(entry.name.clone(), window, cx)
-                                    });
-                                    view.model.dialog =
-                                        Dialog::SftpInput(SftpInputKind::Rename(entry.path));
-                                }
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Button::new("sftp-delete")
-                        .compact()
-                        .label(crate::tr!("删除"))
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_delete, cx, |view, _window, cx| {
-                                let entries = view.model.sftp.selected_entries();
-                                if !entries.is_empty() {
-                                    view.model.sftp.pending_delete = entries;
-                                    view.model.dialog = Dialog::SftpDelete;
-                                }
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Button::new("sftp-sync")
-                        .ghost()
-                        .compact()
-                        .label("↻")
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_sync, cx, |view, _window, cx| {
-                                if let Some(session) = view.model.sessions.active_mut() {
-                                    let _ = session.sftp_tx.send(SftpRequest::List {
-                                        path: view.model.sftp.current_dir.clone(),
-                                    });
-                                }
-                                cx.notify();
-                            });
-                        }),
-                )
-                .child(
-                    Button::new("sftp-cancel")
-                        .ghost()
-                        .compact()
-                        .label(crate::tr!("取消"))
-                        .on_click(move |_, _window, cx| {
-                            super::update_root(&weak_cancel, cx, |view, _window, cx| {
-                                if let Some(session) = view.model.sessions.active_mut() {
-                                    session.cancel_sftp();
-                                }
-                                view.model.sftp.transfer.cancel_requested = true;
-                                cx.notify();
-                            });
-                        }),
-                ),
-        );
+        col = col
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_1()
+                    .px_3()
+                    .pb_2()
+                    .child(
+                        Button::new("sftp-upload")
+                            .compact()
+                            .label(crate::tr!("上传文件"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_upload, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::SftpFilePicker(false);
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-upload-folder")
+                            .compact()
+                            .label(crate::tr!("上传文件夹"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_upload_dir, cx, |view, _window, cx| {
+                                    view.model.dialog = Dialog::SftpFilePicker(true);
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-download")
+                            .compact()
+                            .label(crate::tr!("下载"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_download, cx, |view, _window, cx| {
+                                    let entries = view.model.sftp.selected_entries();
+                                    if !entries.is_empty() {
+                                        view.model.sftp.pending_download = entries;
+                                        view.model.dialog = Dialog::SftpDownload;
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-mkdir")
+                            .compact()
+                            .label(crate::tr!("新建目录"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_mkdir, cx, |view, window, cx| {
+                                    view.model.sftp.input_text.clear();
+                                    view.sftp_inline_input
+                                        .update(cx, |i, cx| i.set_value("", window, cx));
+                                    view.model.dialog = Dialog::SftpInput(SftpInputKind::Mkdir);
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-rename")
+                            .compact()
+                            .label(crate::tr!("重命名"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_rename, cx, |view, window, cx| {
+                                    if let Some(entry) = view.model.sftp.selected_entry().cloned() {
+                                        view.model.sftp.input_text = entry.name.clone();
+                                        view.sftp_inline_input.update(cx, |i, cx| {
+                                            i.set_value(entry.name.clone(), window, cx)
+                                        });
+                                        view.model.dialog =
+                                            Dialog::SftpInput(SftpInputKind::Rename(entry.path));
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-delete")
+                            .compact()
+                            .label(crate::tr!("删除"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_delete, cx, |view, _window, cx| {
+                                    let entries = view.model.sftp.selected_entries();
+                                    if !entries.is_empty() {
+                                        view.model.sftp.pending_delete = entries;
+                                        view.model.dialog = Dialog::SftpDelete;
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-sync")
+                            .ghost()
+                            .compact()
+                            .label("↻")
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_sync, cx, |view, _window, cx| {
+                                    if let Some(session) = view.model.sessions.active_mut() {
+                                        let _ = session.sftp_tx.send(SftpRequest::List {
+                                            path: view.model.sftp.current_dir.clone(),
+                                        });
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("sftp-cancel")
+                            .ghost()
+                            .compact()
+                            .label(crate::tr!("取消"))
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_cancel, cx, |view, _window, cx| {
+                                    if let Some(session) = view.model.sessions.active_mut() {
+                                        session.cancel_sftp();
+                                    }
+                                    view.model.sftp.transfer.cancel_requested = true;
+                                    cx.notify();
+                                });
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(muted(cx))
+                    .child(crate::tr!("可将本地文件或文件夹拖入此处上传")),
+            );
 
         // 表头
         col = col.child(
@@ -249,7 +328,7 @@ impl RootView {
                 .child(div().flex_1().child(crate::tr!("名称")))
                 .child(div().w(px(64.0)).child(crate::tr!("大小")))
                 .child(div().w(px(78.0)).child(crate::tr!("权限")))
-                .child(div().w(px(92.0)).child(crate::tr!("修改时间"))),
+                .child(div().w(px(104.0)).child(crate::tr!("修改时间"))),
         );
 
         // 文件列表
@@ -276,13 +355,15 @@ impl RootView {
                     .child(div().flex_1())
                     .child(div().w(px(64.0)))
                     .child(div().w(px(78.0)))
-                    .child(div().w(px(92.0))),
+                    .child(div().w(px(104.0))),
             );
         }
         for (idx, entry) in self.model.sftp.entries.iter().enumerate() {
             let weak_entry = self.weak.clone();
+            let weak_clip = self.weak.clone();
+            let weak_ctx = self.weak.clone();
             let row_idx = idx;
-            let selected = self.model.sftp.selected == Some(idx);
+            let selected = self.model.sftp.selected.contains(&idx);
             let name = format!("{}{}", if entry.is_dir { "📁 " } else { "📄 " }, entry.name);
             let size = if entry.is_dir {
                 String::new()
@@ -290,45 +371,101 @@ impl RootView {
                 format_size(entry.size)
             };
             let perm = format_permissions(entry.permissions, entry.is_dir);
-            let modified = entry
-                .modified
-                .map(|ts| {
-                    let secs = (ts % 86400) / 3600;
-                    let mins = (ts % 3600) / 60;
-                    format!("{secs:02}:{mins:02}")
+            let modified = format_modified(entry.modified);
+            let ctx_entry = entry.clone();
+            let row = div()
+                .id(gpui::ElementId::Name(format!("sftp-row-{idx}").into()))
+                .flex()
+                .items_center()
+                .px_3()
+                .py_1()
+                .text_xs()
+                .cursor_pointer()
+                .bg(if selected {
+                    cx.theme().colors.list_active
+                } else {
+                    gpui::transparent_black()
                 })
-                .unwrap_or_default();
-            list = list.child(
-                div()
-                    .id(gpui::ElementId::Name(format!("sftp-row-{idx}").into()))
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .cursor_pointer()
-                    .bg(if selected {
-                        cx.theme().colors.list_active
-                    } else {
-                        gpui::transparent_black()
-                    })
-                    .hover(|d| d.bg(cx.theme().colors.list_hover))
-                    .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                        let click_count = event.click_count;
-                        super::update_root(&weak_entry, cx, move |view, _window, cx| {
-                            if click_count >= 2 {
-                                view.model.sftp_open_selected(row_idx);
-                            } else {
-                                view.model.sftp.selected = Some(row_idx);
-                            }
-                            cx.notify();
-                        });
-                    })
-                    .child(div().flex_1().truncate().child(name))
-                    .child(div().w(px(64.0)).text_color(muted(cx)).child(size))
-                    .child(div().w(px(78.0)).text_color(muted(cx)).child(perm))
-                    .child(div().w(px(92.0)).text_color(muted(cx)).child(modified)),
-            );
+                .hover(|d| d.bg(cx.theme().colors.list_hover))
+                .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+                    let click_count = event.click_count;
+                    let extend = event.modifiers.shift;
+                    let toggle = event.modifiers.control || event.modifiers.platform;
+                    super::update_root(&weak_entry, cx, move |view, _window, cx| {
+                        view.model
+                            .select_sftp_row(row_idx, click_count, extend, toggle);
+                        cx.notify();
+                    });
+                })
+                .child(div().flex_1().truncate().child(name))
+                .child(div().w(px(64.0)).text_color(muted(cx)).child(size))
+                .child(div().w(px(78.0)).text_color(muted(cx)).child(perm))
+                .child(div().w(px(104.0)).text_color(muted(cx)).child(modified))
+                .context_menu(move |menu, _window, _cx| {
+                    let entry = ctx_entry.clone();
+                    let idx = row_idx;
+                    let rename_entry = entry.clone();
+                    let delete_entry = entry.clone();
+                    let copy_path = entry.path.clone();
+                    let weak_open = weak_ctx.clone();
+                    let weak_rename = weak_ctx.clone();
+                    let weak_delete = weak_ctx.clone();
+                    let weak_copy = weak_clip.clone();
+                    menu.item(
+                        PopupMenuItem::new(if entry.is_dir {
+                            crate::tr!("打开")
+                        } else {
+                            crate::tr!("下载…")
+                        })
+                        .on_click(move |_, _window, cx| {
+                            super::update_root(&weak_open, cx, move |view, _, cx| {
+                                view.model.download_sftp_entry(idx);
+                                cx.notify();
+                            });
+                        }),
+                    )
+                    .item(PopupMenuItem::new(crate::tr!("重命名…")).on_click(
+                        move |_, _window, cx| {
+                            let entry = rename_entry.clone();
+                            super::update_root(&weak_rename, cx, move |view, window, cx| {
+                                view.model.sftp.selected = [idx].into_iter().collect();
+                                view.model.sftp.input_text = entry.name.clone();
+                                view.sftp_inline_input.update(cx, |i, cx| {
+                                    i.set_value(entry.name.clone(), window, cx)
+                                });
+                                view.model.dialog =
+                                    Dialog::SftpInput(SftpInputKind::Rename(entry.path.clone()));
+                                cx.notify();
+                            });
+                        },
+                    ))
+                    .item(PopupMenuItem::new(crate::tr!("删除")).danger().on_click(
+                        move |_, _window, cx| {
+                            let entry = delete_entry.clone();
+                            super::update_root(&weak_delete, cx, move |view, _, cx| {
+                                view.model.sftp.pending_delete = vec![entry];
+                                view.model.dialog = Dialog::SftpDelete;
+                                cx.notify();
+                            });
+                        },
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(crate::tr!("复制远端路径")).on_click(
+                            move |_, _window, cx| {
+                                let path = copy_path.clone();
+                                super::update_root(&weak_copy, cx, move |view, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+                                    view.model.toast(super::Notice::ok(crate::tr!(
+                                        "已复制远端路径到剪贴板"
+                                    )));
+                                    cx.notify();
+                                });
+                            },
+                        ),
+                    )
+                });
+            list = list.child(row);
         }
         col = col.child(list);
 
@@ -385,15 +522,50 @@ impl RootView {
 
 impl super::model::SftpState {
     pub fn selected_entry(&self) -> Option<&RemoteEntry> {
-        self.selected.and_then(|i| self.entries.get(i))
+        let idx = *self.selected.iter().next()?;
+        self.entries.get(idx)
     }
 
     pub fn selected_entries(&self) -> Vec<RemoteEntry> {
-        self.selected_entry().cloned().into_iter().collect()
+        self.selected
+            .iter()
+            .filter_map(|idx| self.entries.get(*idx).cloned())
+            .collect()
     }
 }
 
 impl super::Model {
+    /// 处理文件列表点击：支持双击、⌘/Ctrl 切换多选与 Shift 范围选择。
+    pub fn select_sftp_row(&mut self, idx: usize, click_count: usize, extend: bool, toggle: bool) {
+        if extend {
+            let anchor = self.sftp.anchor.unwrap_or(idx);
+            let (lo, hi) = if anchor <= idx {
+                (anchor, idx)
+            } else {
+                (idx, anchor)
+            };
+            self.sftp.selected = (lo..=hi).collect();
+        } else if toggle {
+            if !self.sftp.selected.insert(idx) {
+                self.sftp.selected.remove(&idx);
+            }
+            self.sftp.anchor = Some(idx);
+        } else {
+            let key = format!("sftp:{idx}");
+            let double = super::is_double_click(&mut self.sftp.last_click, key, click_count);
+            self.sftp.selected = [idx].into_iter().collect();
+            self.sftp.anchor = Some(idx);
+            if double {
+                self.sftp_open_selected(idx);
+            }
+        }
+    }
+
+    pub fn download_sftp_entry(&mut self, idx: usize) {
+        self.sftp.selected = [idx].into_iter().collect();
+        self.sftp_open_selected(idx);
+    }
+
     pub fn sftp_list_parent(&mut self) {
         let mut path = self.sftp.current_dir.trim_end_matches('/').to_string();
         if let Some(pos) = path.rfind('/') {

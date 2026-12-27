@@ -126,6 +126,9 @@ pub fn show(
                         if !host.jump.trim().is_empty() {
                             field(ui, tr!("跳板机"), host.jump.trim(), true);
                         }
+                        if !host.forwards.is_empty() {
+                            field(ui, tr!("端口转发"), &host.describe_forwards(), true);
+                        }
                         if !host.extra_args.trim().is_empty() {
                             field(ui, tr!("附加参数"), host.extra_args.trim(), true);
                         }

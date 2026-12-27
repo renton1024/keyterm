@@ -244,6 +244,21 @@ pub fn settings_path() -> Result<PathBuf, String> {
     Ok(config_dir()?.join("settings.json"))
 }
 
+/// 在系统文件管理器中打开配置文件所在目录。
+pub fn reveal_in_file_manager(path: &str) {
+    let file = std::path::Path::new(path);
+    let target = file.parent().unwrap_or(file);
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(target).status();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer").arg(target).status();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(target).status();
+    if let Err(err) = result {
+        eprintln!("打开配置目录失败: {err}");
+    }
+}
+
 pub fn load() -> Result<Config, String> {
     load_from(&config_path()?)
 }

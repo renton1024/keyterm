@@ -410,7 +410,7 @@ fn config_tab(
             .ghost()
             .clicked()
         {
-            reveal_in_file_manager(config_path);
+            crate::config::reveal_in_file_manager(config_path);
         }
         if settings.config_file.is_some()
             && ui
@@ -502,20 +502,6 @@ pub(crate) fn to_cpui_scale(mode: TextScaleMode) -> TextScale {
 
 pub(crate) fn reset_font_size(settings: &mut Settings) {
     settings.terminal_font_size = crate::ui::cpui_terminal::DEFAULT_FONT_SIZE;
-}
-
-fn reveal_in_file_manager(path: &str) {
-    let file = std::path::Path::new(path);
-    let target = file.parent().unwrap_or(file);
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(target).status();
-    #[cfg(target_os = "windows")]
-    let result = std::process::Command::new("explorer").arg(target).status();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(target).status();
-    if let Err(err) = result {
-        eprintln!("打开配置目录失败: {err}");
-    }
 }
 
 fn labeled(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {

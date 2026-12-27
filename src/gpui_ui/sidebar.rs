@@ -1,4 +1,4 @@
-//! GPUI 前端左侧树形主机面板。
+//! GPUI 前端左侧树形主机面板（可伸缩、右键菜单、键盘导航）。
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
@@ -6,11 +6,21 @@ use gpui::{Context, Window, div, px};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
+    menu::{ContextMenuExt as _, PopupMenuItem},
 };
 
 use crate::model::TreeKey;
 
 use super::{RootView, accent, foreground, muted, surface_hover, warning};
+
+/// 树键盘导航方向。
+#[derive(Clone, Copy, Debug)]
+pub enum TreeNav {
+    Up,
+    Down,
+    Left,
+    Right,
+}
 
 impl RootView {
     pub fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -161,7 +171,30 @@ impl RootView {
             ),
         );
 
-        let mut tree = div().id("gpu-tree").flex_1().overflow_hidden().px_2();
+        let weak_tree = self.weak.clone();
+        let mut tree = div()
+            .id("gpu-tree")
+            .flex_1()
+            .overflow_hidden()
+            .px_2()
+            .track_focus(&self.focus_handle)
+            .on_key_down(move |event, _window, cx| {
+                let key = event.keystroke.key.clone();
+                let nav = match key.as_str() {
+                    "up" => Some(TreeNav::Up),
+                    "down" => Some(TreeNav::Down),
+                    "left" => Some(TreeNav::Left),
+                    "right" => Some(TreeNav::Right),
+                    _ => None,
+                };
+                if let Some(nav) = nav {
+                    super::update_root(&weak_tree, cx, move |view, _, cx| {
+                        if view.model.navigate_tree(nav) {
+                            cx.notify();
+                        }
+                    });
+                }
+            });
         for (key, label, depth) in self.tree_rows() {
             tree = tree.child(self.tree_row(key, label, depth, window, cx));
         }
@@ -169,82 +202,7 @@ impl RootView {
     }
 
     fn tree_rows(&self) -> Vec<(TreeKey, String, usize)> {
-        let mut rows = vec![
-            (
-                TreeKey::All,
-                format!(
-                    "{}  · {}",
-                    crate::tr!("全部主机"),
-                    self.model.config.hosts.len()
-                ),
-                0,
-            ),
-            (
-                TreeKey::Favorites,
-                format!(
-                    "{}  · {}",
-                    crate::tr!("收藏主机"),
-                    self.model.favorite_count()
-                ),
-                0,
-            ),
-            (TreeKey::Recent, crate::tr!("最近连接").to_string(), 0),
-        ];
-        let expanded = &self.model.tree_expanded;
-        let groups = self.model.groups();
-        if expanded.contains(&TreeKey::Groups) {
-            rows.push((TreeKey::Groups, crate::tr!("分组").to_string(), 0));
-            for g in &groups {
-                let key = TreeKey::Group(g.clone());
-                let count = self
-                    .model
-                    .config
-                    .hosts
-                    .iter()
-                    .filter(|h| h.group == *g)
-                    .count();
-                if expanded.contains(&key) {
-                    rows.push((TreeKey::Group(g.clone()), format!("{g} · {count}"), 1));
-                    for host in self.model.config.hosts.iter().filter(|h| h.group == *g) {
-                        rows.push((TreeKey::Host(host.id.clone()), host.name.clone(), 2));
-                    }
-                } else {
-                    rows.push((key, format!("{g} · {count}"), 1));
-                }
-            }
-            let ungrouped = self
-                .model
-                .config
-                .hosts
-                .iter()
-                .filter(|h| h.group.trim().is_empty())
-                .count();
-            if expanded.contains(&TreeKey::Ungrouped) {
-                rows.push((
-                    TreeKey::Ungrouped,
-                    format!("{} · {ungrouped}", crate::tr!("未分组")),
-                    1,
-                ));
-                for host in self
-                    .model
-                    .config
-                    .hosts
-                    .iter()
-                    .filter(|h| h.group.trim().is_empty())
-                {
-                    rows.push((TreeKey::Host(host.id.clone()), host.name.clone(), 2));
-                }
-            } else {
-                rows.push((
-                    TreeKey::Ungrouped,
-                    format!("{} · {ungrouped}", crate::tr!("未分组")),
-                    1,
-                ));
-            }
-        } else {
-            rows.push((TreeKey::Groups, crate::tr!("分组").to_string(), 0));
-        }
-        rows
+        self.model.tree_rows()
     }
 
     fn tree_row(
@@ -256,6 +214,8 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let weak = self.weak.clone();
+        let weak_clip = self.weak.clone();
+        let weak_ctx = self.weak.clone();
         let selected = self.model.tree_selected.as_ref() == Some(&key);
         let is_host = matches!(key, TreeKey::Host(_));
         let expandable = matches!(
@@ -283,6 +243,7 @@ impl RootView {
             None => None,
         };
 
+        let click_key = key.clone();
         let mut row = div()
             .id(gpui::ElementId::Name(format!("tree-{:?}", key).into()))
             .flex()
@@ -295,9 +256,10 @@ impl RootView {
             .text_sm()
             .cursor_pointer()
             .on_click(move |event, _window, cx| {
-                let key = key.clone();
+                let key = click_key.clone();
                 let native = event.click_count();
-                super::update_root(&weak, cx, move |view, _window, cx| {
+                super::update_root(&weak, cx, move |view, window, cx| {
+                    window.focus(&view.focus_handle, cx);
                     if expandable {
                         if !view.model.tree_expanded.insert(key.clone()) {
                             view.model.tree_expanded.remove(&key);
@@ -358,12 +320,279 @@ impl RootView {
             row = row.child(gpui::div().text_xs().text_color(accent(cx)).child("●"));
         }
 
-        if selected {
+        let row = if selected {
             row.bg(cx.theme().colors.sidebar_accent)
                 .text_color(cx.theme().colors.sidebar_accent_foreground)
         } else {
             row.text_color(cx.theme().colors.sidebar_foreground)
                 .hover(|d| d.bg(surface_hover(cx)))
+        };
+
+        let ctx_key = key.clone();
+        let ctx_host = match &key {
+            TreeKey::Host(id) => self
+                .model
+                .config
+                .hosts
+                .iter()
+                .find(|h| &h.id == id)
+                .cloned(),
+            _ => None,
+        };
+        let group_name = match &key {
+            TreeKey::Group(g) => Some(g.clone()),
+            _ => None,
+        };
+        let timeout_secs = self.model.settings.connect_timeout;
+        row.context_menu(move |menu, _window, _cx| {
+            let key = ctx_key.clone();
+            let host = ctx_host.clone();
+            let group = group_name.clone();
+            let w_connect = weak_ctx.clone();
+            let w_copy = weak_clip.clone();
+            let w_fav = weak_ctx.clone();
+            let w_edit = weak_ctx.clone();
+            let w_del = weak_ctx.clone();
+            let w_add = weak_ctx.clone();
+            let w_probe = weak_ctx.clone();
+            let mut menu = menu;
+            match &key {
+                TreeKey::Host(id) => {
+                    if let Some(host) = host.clone() {
+                        let connect_host = host.clone();
+                        menu = menu.item(PopupMenuItem::new(crate::tr!("连接")).on_click(
+                            move |_, _window, cx| {
+                                let w = w_connect.clone();
+                                let host = connect_host.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    view.model.begin_connect(host);
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                        let cmd = host.display_command(timeout_secs);
+                        let weak_cmd = w_copy.clone();
+                        menu = menu.item(PopupMenuItem::new(crate::tr!("复制 ssh 命令")).on_click(
+                            move |_, _window, cx| {
+                                let cmd = cmd.clone();
+                                let w = weak_cmd.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd));
+                                    view.model.toast(super::Notice::ok(crate::tr!(
+                                        "已复制 ssh 命令到剪贴板"
+                                    )));
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                        menu = menu.separator();
+                        let fav_label = if host.favorite {
+                            crate::tr!("取消收藏")
+                        } else {
+                            crate::tr!("收藏主机")
+                        };
+                        let fav_id = id.clone();
+                        menu = menu.item(PopupMenuItem::new(fav_label).on_click(
+                            move |_, _window, cx| {
+                                let id = fav_id.clone();
+                                let w = w_fav.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    view.model.toggle_favorite(id);
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                        let edit_host = host.clone();
+                        menu = menu.item(PopupMenuItem::new(crate::tr!("编辑…")).on_click(
+                            move |_, _window, cx| {
+                                let host = edit_host.clone();
+                                let w = w_edit.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    view.model.editor = super::EditorFields::from_host(&host);
+                                    view.model.dialog = super::Dialog::Editor;
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                        let del_id = id.clone();
+                        menu = menu.item(PopupMenuItem::new(crate::tr!("删除")).danger().on_click(
+                            move |_, _window, cx| {
+                                let id = del_id.clone();
+                                let w = w_del.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    view.model.dialog = super::Dialog::Delete(id);
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                    }
+                }
+                TreeKey::Group(_) | TreeKey::Ungrouped => {
+                    let group = group.unwrap_or_default();
+                    menu = menu.item(
+                        PopupMenuItem::new(crate::tr!("新增主机到此分组…")).on_click(
+                            move |_, _window, cx| {
+                                let group = group.clone();
+                                let w = w_add.clone();
+                                super::update_root(&w, cx, move |view, _, cx| {
+                                    view.model.editor = super::EditorFields {
+                                        group,
+                                        ..super::EditorFields::new()
+                                    };
+                                    view.model.dialog = super::Dialog::Editor;
+                                    cx.notify();
+                                });
+                            },
+                        ),
+                    );
+                }
+                _ => {
+                    menu = menu.item(PopupMenuItem::new(crate::tr!("新增主机…")).on_click(
+                        move |_, _window, cx| {
+                            let w = w_add.clone();
+                            super::update_root(&w, cx, move |view, _, cx| {
+                                view.model.editor = super::EditorFields::new();
+                                view.model.dialog = super::Dialog::Editor;
+                                cx.notify();
+                            });
+                        },
+                    ));
+                }
+            }
+            menu.item(
+                PopupMenuItem::new(crate::tr!("刷新延迟")).on_click(move |_, _window, cx| {
+                    let w = w_probe.clone();
+                    super::update_root(&w, cx, move |view, _, cx| {
+                        view.model.latency.probe_all(&view.model.config.hosts);
+                        view.model.last_probe = std::time::Instant::now();
+                        cx.notify();
+                    });
+                }),
+            )
+        })
+    }
+}
+
+impl super::Model {
+    /// 当前展开状态下的树行顺序（与侧栏渲染完全共用）。
+    pub fn tree_rows(&self) -> Vec<(TreeKey, String, usize)> {
+        let mut rows = vec![
+            (
+                TreeKey::All,
+                format!("{}  · {}", crate::tr!("全部主机"), self.config.hosts.len()),
+                0,
+            ),
+            (
+                TreeKey::Favorites,
+                format!("{}  · {}", crate::tr!("收藏主机"), self.favorite_count()),
+                0,
+            ),
+            (TreeKey::Recent, crate::tr!("最近连接").to_string(), 0),
+        ];
+        let expanded = &self.tree_expanded;
+        let groups = self.groups();
+        if expanded.contains(&TreeKey::Groups) {
+            rows.push((TreeKey::Groups, crate::tr!("分组").to_string(), 0));
+            for g in &groups {
+                let key = TreeKey::Group(g.clone());
+                let count = self.config.hosts.iter().filter(|h| h.group == *g).count();
+                let label = format!("{g} · {count}");
+                if expanded.contains(&key) {
+                    rows.push((key.clone(), label, 1));
+                    for host in self.config.hosts.iter().filter(|h| h.group == *g) {
+                        rows.push((TreeKey::Host(host.id.clone()), host.name.clone(), 2));
+                    }
+                } else {
+                    rows.push((key, label, 1));
+                }
+            }
+            let ungrouped = self
+                .config
+                .hosts
+                .iter()
+                .filter(|h| h.group.trim().is_empty())
+                .count();
+            let label = format!("{} · {ungrouped}", crate::tr!("未分组"));
+            rows.push((TreeKey::Ungrouped, label, 1));
+            if expanded.contains(&TreeKey::Ungrouped) {
+                for host in self
+                    .config
+                    .hosts
+                    .iter()
+                    .filter(|h| h.group.trim().is_empty())
+                {
+                    rows.push((TreeKey::Host(host.id.clone()), host.name.clone(), 2));
+                }
+            }
+        } else {
+            rows.push((TreeKey::Groups, crate::tr!("分组").to_string(), 0));
         }
+        rows
+    }
+
+    /// 方向键在主机树中移动、展开与折叠；返回是否需要重绘。
+    pub fn navigate_tree(&mut self, dir: TreeNav) -> bool {
+        let rows = self.tree_rows();
+        if rows.is_empty() {
+            return false;
+        }
+        let current = self
+            .tree_selected
+            .as_ref()
+            .and_then(|sel| rows.iter().position(|(key, _, _)| key == sel));
+        let Some(idx) = current else {
+            if matches!(dir, TreeNav::Down | TreeNav::Right) {
+                self.tree_selected = Some(rows[0].0.clone());
+                return true;
+            }
+            return false;
+        };
+        let (key, _, depth) = &rows[idx];
+        let expandable = matches!(
+            key,
+            TreeKey::Groups | TreeKey::Group(_) | TreeKey::Ungrouped
+        );
+        match dir {
+            TreeNav::Up => {
+                if idx > 0 {
+                    self.tree_selected = Some(rows[idx - 1].0.clone());
+                    return true;
+                }
+            }
+            TreeNav::Down => {
+                if idx + 1 < rows.len() {
+                    self.tree_selected = Some(rows[idx + 1].0.clone());
+                    return true;
+                }
+            }
+            TreeNav::Right => {
+                if expandable {
+                    if self.tree_expanded.insert(key.clone()) {
+                        return true;
+                    }
+                    if idx + 1 < rows.len() && rows[idx + 1].2 > *depth {
+                        self.tree_selected = Some(rows[idx + 1].0.clone());
+                        return true;
+                    }
+                }
+            }
+            TreeNav::Left => {
+                if expandable && self.tree_expanded.remove(key) {
+                    return true;
+                }
+                if *depth > 0 {
+                    for back in (0..idx).rev() {
+                        if rows[back].2 < *depth {
+                            self.tree_selected = Some(rows[back].0.clone());
+                            return true;
+                        }
+                    }
+                } else if *key != TreeKey::All {
+                    self.tree_selected = Some(TreeKey::All);
+                    return true;
+                }
+            }
+        }
+        false
     }
 }

@@ -24,6 +24,11 @@ actions!(
         ToggleSidebar,
         RefreshLatency,
         ResetFontSize,
+        ImportJson,
+        ExportJson,
+        ImportSshConfig,
+        ToggleSftp,
+        TmuxSessions,
         MinimizeWindow,
         ZoomWindow,
         EditCut,
@@ -58,6 +63,12 @@ pub fn install(cx: &mut App) {
         Menu::new(crate::tr!("文件")).items(vec![
             MenuItem::action(crate::tr!("新建主机…"), NewHost),
             MenuItem::separator(),
+            MenuItem::action(crate::tr!("导入 JSON…"), ImportJson),
+            MenuItem::action(crate::tr!("导出 JSON…"), ExportJson),
+            MenuItem::action(crate::tr!("导入 ~/.ssh/config"), ImportSshConfig),
+            MenuItem::separator(),
+            MenuItem::action(crate::tr!("设置…"), OpenSettings),
+            MenuItem::separator(),
             MenuItem::action(crate::tr!("关闭窗口"), CloseWindow),
         ]),
         Menu::new(crate::tr!("编辑")).items(vec![
@@ -70,6 +81,9 @@ pub fn install(cx: &mut App) {
             MenuItem::action(crate::tr!("切换侧栏"), ToggleSidebar),
             MenuItem::action(crate::tr!("刷新延迟"), RefreshLatency),
             MenuItem::action(crate::tr!("恢复默认字号"), ResetFontSize),
+            MenuItem::separator(),
+            MenuItem::action(crate::tr!("打开 / 关闭 SFTP 文件管理器"), ToggleSftp),
+            MenuItem::action(crate::tr!("tmux 会话管理"), TmuxSessions),
         ]),
         Menu::new(crate::tr!("窗口")).items(vec![
             MenuItem::action(crate::tr!("最小化"), MinimizeWindow),
@@ -109,6 +123,59 @@ pub fn register_actions(cx: &mut App, weak: &WeakEntity<RootView>) {
     on::<ResetFontSize>(cx, weak, |view, _, cx| {
         view.model.terminal.target_font_size = crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
         view.model.terminal.font_dirty = true;
+        view.model.terminal.last_font_change = Some(std::time::Instant::now());
+        cx.notify();
+    });
+    on::<ImportJson>(cx, weak, |view, _, cx| {
+        let weak = view.weak.clone();
+        cx.spawn(async move |_weak, cx| {
+            let picked = rfd::FileDialog::new()
+                .add_filter("JSON", &["json"])
+                .pick_file();
+            if let Some(path) = picked {
+                let _ = weak.update(cx, |view, cx| {
+                    view.model.import_json(path);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    });
+    on::<ExportJson>(cx, weak, |view, _, cx| {
+        let weak = view.weak.clone();
+        cx.spawn(async move |_weak, cx| {
+            let picked = rfd::FileDialog::new()
+                .set_file_name("hosts.json")
+                .save_file();
+            if let Some(path) = picked {
+                let _ = weak.update(cx, |view, cx| {
+                    view.model.export_json(path);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    });
+    on::<ImportSshConfig>(cx, weak, |view, _, cx| {
+        view.model.import_ssh_config(None);
+        cx.notify();
+    });
+    on::<ToggleSftp>(cx, weak, |view, _, cx| {
+        if view.model.sftp.open {
+            view.model.sftp.open = false;
+        } else {
+            view.model.open_sftp_for_active();
+        }
+        cx.notify();
+    });
+    on::<TmuxSessions>(cx, weak, |view, _, cx| {
+        if view.model.terminal_open {
+            view.model.tmux_list();
+            view.model.dialog = Dialog::TmuxSessions;
+        } else {
+            view.model
+                .toast(super::Notice::err(crate::tr!("请先在内嵌终端连接主机")));
+        }
         cx.notify();
     });
     on::<QuitKeyterm>(cx, weak, |_, _, cx| {
