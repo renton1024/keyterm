@@ -223,7 +223,7 @@ impl RootView {
             .detach();
         }
         let weak = cx.weak_entity();
-        Self {
+        let mut view = Self {
             model,
             weak,
             focus_handle: cx.focus_handle(),
@@ -235,7 +235,32 @@ impl RootView {
             tmux_input,
             choice_selects,
             last_host_click: None,
-        }
+        };
+        view.sync_terminal_viewport(window);
+        view
+    }
+
+    /// 终端正文之外的固定 UI 占用（逻辑像素）：
+    /// 底部状态栏 32 + 终端标签栏 38 + 终端底部条 26 + 正文上下内边距 16。
+    const TERMINAL_CHROME_HEIGHT: f32 = 112.0;
+    /// 终端正文水平内边距与边框。
+    const TERMINAL_CHROME_WIDTH: f32 = 18.0;
+    /// 终端标签栏高度 + 正文上内边距，用于窗口鼠标坐标换算。
+    pub(crate) const TERMINAL_BODY_TOP: f32 = 46.0;
+
+    /// 按窗口实际可用区域同步终端行列，保证初次连接与缩放窗口时终端填满主区域。
+    fn sync_terminal_viewport(&mut self, window: &Window) {
+        let inner = window.inner_window_bounds().get_bounds().size;
+        let sidebar = if self.model.sidebar_collapsed {
+            0.0
+        } else {
+            self.model.sidebar_width
+        };
+        let sftp = if self.model.sftp.open { 400.0 } else { 0.0 };
+        let height = (inner.height.to_f64() as f32 - Self::TERMINAL_CHROME_HEIGHT).max(0.0);
+        let width =
+            (inner.width.to_f64() as f32 - sidebar - sftp - Self::TERMINAL_CHROME_WIDTH).max(0.0);
+        self.model.set_terminal_viewport((height, width));
     }
 
     pub fn tick(&mut self, cx: &mut Context<Self>) {
@@ -407,6 +432,7 @@ impl Focusable for RootView {
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_terminal_viewport(window);
         let weak = self.weak.clone();
         let view = div()
             .id("keyterm-root")
@@ -522,7 +548,7 @@ fn chip_background(cx: &App) -> gpui::Hsla {
 #[cfg(test)]
 mod tests {
     extern crate gpui as gpui_real;
-    use super::{MAIN_WINDOW, is_double_click, update_root};
+    use super::{MAIN_WINDOW, RootView, is_double_click, update_root};
     use gpui_real::{
         Context, InteractiveElement as _, IntoElement, Render, StatefulInteractiveElement as _,
         Styled as _, TestAppContext, Window, div, point, px, size,
@@ -562,6 +588,32 @@ mod tests {
             "click callback did not update view"
         );
         *MAIN_WINDOW.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn terminal_grid_fills_available_viewport() {
+        use super::model::terminal_grid;
+        use crate::embedded::termwiz_screen::{DEFAULT_FONT_SIZE, line_height};
+
+        let height = 640.0 - RootView::TERMINAL_CHROME_HEIGHT;
+        let width = 1040.0 - 264.0 - RootView::TERMINAL_CHROME_WIDTH;
+        let (rows, cols) = terminal_grid((height, width), DEFAULT_FONT_SIZE);
+        assert_eq!(
+            rows,
+            (height / line_height(DEFAULT_FONT_SIZE)).floor() as u16
+        );
+        assert_eq!(cols, (width / (DEFAULT_FONT_SIZE * 0.6)).floor() as u16);
+        assert!(
+            rows >= 28,
+            "default window should show ~30 rows, got {rows}"
+        );
+        assert!(
+            cols >= 90,
+            "default window should show ~100 cols, got {cols}"
+        );
+
+        let (min_rows, min_cols) = terminal_grid((0.0, 0.0), DEFAULT_FONT_SIZE);
+        assert_eq!((min_rows, min_cols), (8, 24));
     }
 
     #[test]

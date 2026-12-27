@@ -423,9 +423,13 @@ impl RootView {
         let lh = line_height(font_size);
         let cw = font_size * 0.6;
         let padding = crate::embedded::termwiz_screen::TERMINAL_PADDING;
-        let rel = position - gpui::point(px(0.0), px(0.0));
-        let x = rel.x - px(padding) - px(self.model.sidebar_width);
-        let y = rel.y - px(padding) - px(64.0);
+        let sidebar = if self.model.sidebar_collapsed {
+            0.0
+        } else {
+            self.model.sidebar_width
+        };
+        let x = position.x - px(sidebar + padding);
+        let y = position.y - px(RootView::TERMINAL_BODY_TOP);
         if x < px(0.0) || y < px(0.0) {
             return None;
         }
@@ -676,7 +680,13 @@ impl RootView {
                 .active()
                 .map(|s| s.screen.total_lines())
                 .unwrap_or(0);
-            let max = total.saturating_sub(24);
+            let rows = self
+                .model
+                .sessions
+                .active()
+                .map(|s| s.screen.size().0 as usize)
+                .unwrap_or(24);
+            let max = total.saturating_sub(rows);
             let step = (dy / line_height(self.model.terminal.render_font_size)).round() as isize;
             let offset = self.model.terminal.scroll_offset as isize - step;
             self.model.terminal.scroll_offset = offset.clamp(0, max as isize) as usize;

@@ -78,6 +78,19 @@ impl SessionManager {
         self.active.and_then(|i| self.sessions.get_mut(i))
     }
 
+    /// 将终端视口尺寸同步到所有会话的本地屏幕与远端 PTY。
+    pub fn resize_all(&mut self, rows: u16, cols: u16) -> bool {
+        let mut changed = false;
+        for session in &mut self.sessions {
+            if session.screen.size() != (rows, cols) {
+                session.screen.resize(rows, cols);
+                session.send_resize(rows, cols);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// 拉取所有会话的后台事件，返回是否有会话发生变化。
     pub fn drain_all(&mut self) -> bool {
         let mut changed = false;

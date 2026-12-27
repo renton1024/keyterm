@@ -250,6 +250,7 @@ pub struct TerminalState {
     pub target_font_size: f32,
     pub font_dirty: bool,
     pub last_font_change: Option<Instant>,
+    /// 终端正文可用区域 (高度, 宽度)，单位逻辑像素。
     pub viewport: (f32, f32),
     pub last_mouse_cell: Option<(usize, usize)>,
 }
@@ -309,7 +310,28 @@ pub struct Model {
     pub wake_flag: Arc<AtomicBool>,
 }
 
+/// 根据终端正文可用区域 (高度, 宽度) 与字号计算终端行列数。
+/// 字符宽度按等宽字体 0.6em 估算，与 GPUI 前端点击坐标换算保持一致。
+pub fn terminal_grid(viewport: (f32, f32), font_size: f32) -> (u16, u16) {
+    let font = font_size.max(1.0);
+    let rows = (viewport.0 / crate::embedded::termwiz_screen::line_height(font)).floor() as u16;
+    let cols = (viewport.1 / (font * 0.6)).floor() as u16;
+    (rows.clamp(8, 120), cols.clamp(24, 320))
+}
+
 impl Model {
+    /// 更新终端视口尺寸；行列数变化时同步所有活跃会话的本地屏幕与远端 PTY。
+    pub fn set_terminal_viewport(&mut self, viewport: (f32, f32)) {
+        if (self.terminal.viewport.0 - viewport.0).abs() < 0.5
+            && (self.terminal.viewport.1 - viewport.1).abs() < 0.5
+        {
+            return;
+        }
+        self.terminal.viewport = viewport;
+        let (rows, cols) = terminal_grid(viewport, self.terminal.target_font_size);
+        self.sessions.resize_all(rows, cols);
+    }
+
     pub fn new(
         ipc: Option<IpcServer>,
         initial_connect: Option<String>,
@@ -509,11 +531,8 @@ impl Model {
         let resolved = self.resolve_jump(host);
         let result = match self.settings.connection_mode {
             ConnectionMode::Embedded => {
-                let rows = ((self.terminal.viewport.0
-                    / crate::embedded::termwiz_screen::line_height(self.terminal.target_font_size))
-                .floor() as u16)
-                    .clamp(8, 120);
-                let cols = ((self.terminal.viewport.1 / 8.0).floor() as u16).clamp(24, 320);
+                let (rows, cols) =
+                    terminal_grid(self.terminal.viewport, self.terminal.target_font_size);
                 let (history, fetch_remote) = if self.settings.history_suggest {
                     let mut store = HistoryStore::new();
                     if self.settings.history_source != HistorySource::Remote {
