@@ -19,8 +19,6 @@ use crate::model::{Host, TreeKey, now_secs};
 use crate::ssh;
 use crate::ssh_config;
 
-use super::icons;
-
 /// `Model::tick` 的结果：只有确有变化时前端才请求重绘。
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TickOutcome {
@@ -289,17 +287,11 @@ impl SettingsTab {
         }
     }
 
-    pub fn label(self) -> String {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Appearance => {
-                format!("{} {}", icons::SETTINGS, crate::tr!("外观与字体"))
-            }
-            Self::Connection => {
-                format!("{} {}", icons::CONNECT, crate::tr!("连接方式"))
-            }
-            Self::Terminal => {
-                format!("{} {}", icons::TERMINAL, crate::tr!("终端交互"))
-            }
+            Self::Appearance => crate::tr!("外观与字体"),
+            Self::Connection => crate::tr!("连接方式"),
+            Self::Terminal => crate::tr!("终端交互"),
         }
     }
 }
@@ -498,6 +490,10 @@ impl Model {
 
     pub fn favorite_count(&self) -> usize {
         self.config.hosts.iter().filter(|h| h.favorite).count()
+    }
+
+    pub fn recent_count(&self) -> usize {
+        self.config.hosts.iter().filter(|h| h.last_used > 0).count()
     }
 
     pub fn find_host(&self, query: &str) -> Option<Host> {

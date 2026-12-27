@@ -14,7 +14,7 @@ use gpui_kit::component::{
 
 use crate::embedded::sftp::{RemoteEntry, SftpRequest, TransferKind};
 
-use super::{Dialog, RootView, SftpInputKind, accent, border_color, icons, muted};
+use super::{Dialog, RootView, SftpInputKind, accent, border_color, foreground, icons, muted};
 
 fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
@@ -128,10 +128,14 @@ impl RootView {
                     .pb_2()
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(accent(cx))
-                            .child(format!("{} SFTP · {}", icons::SFTP, self.model.sftp.label)),
+                            .text_color(foreground(cx))
+                            .child(icons::icon(icons::SFTP, cx))
+                            .child(format!("SFTP · {}", self.model.sftp.label)),
                     )
                     .child(
                         Button::new("sftp-close")
@@ -158,7 +162,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-go")
                             .compact()
-                            .label(format!("{} {}", icons::CONNECT, crate::tr!("跳转")))
+                            .icon(icons::ic(icons::CONNECT))
+                            .label(crate::tr!("跳转"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_go, cx, |view, _window, cx| {
                                     let path = view.sftp_path_input.read(cx).value().to_string();
@@ -192,7 +197,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-upload")
                             .compact()
-                            .label(format!("{} {}", icons::UPLOAD, crate::tr!("上传文件")))
+                            .icon(icons::ic(icons::UPLOAD))
+                            .label(crate::tr!("上传文件"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_upload, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::SftpFilePicker(false);
@@ -203,7 +209,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-upload-folder")
                             .compact()
-                            .label(format!("{} {}", icons::UPLOAD, crate::tr!("上传文件夹")))
+                            .icon(icons::ic(icons::UPLOAD))
+                            .label(crate::tr!("上传文件夹"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_upload_dir, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::SftpFilePicker(true);
@@ -214,7 +221,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-download")
                             .compact()
-                            .label(format!("{} {}", icons::DOWNLOAD, crate::tr!("下载")))
+                            .icon(icons::ic(icons::DOWNLOAD))
+                            .label(crate::tr!("下载"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_download, cx, |view, _window, cx| {
                                     let entries = view.model.sftp.selected_entries();
@@ -229,7 +237,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-mkdir")
                             .compact()
-                            .label(format!("{} {}", icons::FOLDER, crate::tr!("新建目录")))
+                            .icon(icons::ic(icons::FOLDER))
+                            .label(crate::tr!("新建目录"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_mkdir, cx, |view, window, cx| {
                                     view.model.sftp.input_text.clear();
@@ -243,7 +252,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-rename")
                             .compact()
-                            .label(format!("{} {}", icons::RENAME, crate::tr!("重命名")))
+                            .icon(icons::ic(icons::RENAME))
+                            .label(crate::tr!("重命名"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_rename, cx, |view, window, cx| {
                                     if let Some(entry) = view.model.sftp.selected_entry().cloned() {
@@ -261,7 +271,8 @@ impl RootView {
                     .child(
                         Button::new("sftp-delete")
                             .compact()
-                            .label(format!("{} {}", icons::DELETE, crate::tr!("删除")))
+                            .icon(icons::ic(icons::DELETE))
+                            .label(crate::tr!("删除"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_delete, cx, |view, _window, cx| {
                                     let entries = view.model.sftp.selected_entries();
@@ -277,7 +288,7 @@ impl RootView {
                         Button::new("sftp-sync")
                             .ghost()
                             .compact()
-                            .label(icons::REFRESH)
+                            .icon(icons::ic(icons::REFRESH))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_sync, cx, |view, _window, cx| {
                                     if let Some(session) = view.model.sessions.active_mut() {
@@ -293,7 +304,8 @@ impl RootView {
                         Button::new("sftp-cancel")
                             .ghost()
                             .compact()
-                            .label(format!("{} {}", icons::ERR, crate::tr!("取消")))
+                            .icon(icons::ic(icons::ERR))
+                            .label(crate::tr!("取消"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_cancel, cx, |view, _window, cx| {
                                     if let Some(session) = view.model.sessions.active_mut() {
@@ -311,11 +323,7 @@ impl RootView {
                     .py_1()
                     .text_xs()
                     .text_color(muted(cx))
-                    .child(format!(
-                        "{} {}",
-                        icons::UPLOAD,
-                        crate::tr!("可将本地文件或文件夹拖入此处上传")
-                    )),
+                    .child(crate::tr!("可将本地文件或文件夹拖入此处上传")),
             );
 
         // 表头
@@ -355,7 +363,8 @@ impl RootView {
                             cx.notify();
                         });
                     })
-                    .child(format!("{} ..", icons::FOLDER))
+                    .child(icons::icon(icons::FOLDER, cx))
+                    .child(" ..")
                     .child(div().flex_1())
                     .child(div().w(px(64.0)))
                     .child(div().w(px(78.0)))
@@ -368,7 +377,11 @@ impl RootView {
             let weak_ctx = self.weak.clone();
             let row_idx = idx;
             let selected = self.model.sftp.selected.contains(&idx);
-            let name = format!("{}{}", if entry.is_dir { "📁 " } else { "📄 " }, entry.name);
+            let entry_icon = if entry.is_dir {
+                icons::FOLDER
+            } else {
+                icons::FILE
+            };
             let size = if entry.is_dir {
                 String::new()
             } else {
@@ -401,7 +414,16 @@ impl RootView {
                         cx.notify();
                     });
                 })
-                .child(div().flex_1().truncate().child(name))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .min_w_0()
+                        .child(icons::sized(entry_icon, 13.0, muted(cx)))
+                        .child(div().truncate().child(entry.name.clone())),
+                )
                 .child(div().w(px(64.0)).text_color(muted(cx)).child(size))
                 .child(div().w(px(78.0)).text_color(muted(cx)).child(perm))
                 .child(div().w(px(104.0)).text_color(muted(cx)).child(modified))
@@ -416,19 +438,16 @@ impl RootView {
                     let weak_delete = weak_ctx.clone();
                     let weak_copy = weak_clip.clone();
                     menu.item(
-                        PopupMenuItem::new(format!(
-                            "{} {}",
-                            if entry.is_dir {
-                                icons::FOLDER
-                            } else {
-                                icons::DOWNLOAD
-                            },
-                            if entry.is_dir {
-                                crate::tr!("打开")
-                            } else {
-                                crate::tr!("下载…")
-                            }
-                        ))
+                        PopupMenuItem::new(if entry.is_dir {
+                            crate::tr!("打开")
+                        } else {
+                            crate::tr!("下载…")
+                        })
+                        .icon(icons::ic(if entry.is_dir {
+                            icons::FOLDER
+                        } else {
+                            icons::DOWNLOAD
+                        }))
                         .on_click(move |_, _window, cx| {
                             super::update_root(&weak_open, cx, move |view, _, cx| {
                                 view.model.download_sftp_entry(idx);
@@ -437,7 +456,8 @@ impl RootView {
                         }),
                     )
                     .item(
-                        PopupMenuItem::new(format!("{} {}", icons::RENAME, crate::tr!("重命名…")))
+                        PopupMenuItem::new(crate::tr!("重命名…"))
+                            .icon(icons::ic(icons::RENAME))
                             .on_click(move |_, _window, cx| {
                                 let entry = rename_entry.clone();
                                 super::update_root(&weak_rename, cx, move |view, window, cx| {
@@ -454,7 +474,8 @@ impl RootView {
                             }),
                     )
                     .item(
-                        PopupMenuItem::new(format!("{} {}", icons::DELETE, crate::tr!("删除")))
+                        PopupMenuItem::new(crate::tr!("删除"))
+                            .icon(icons::ic(icons::DELETE))
                             .danger()
                             .on_click(move |_, _window, cx| {
                                 let entry = delete_entry.clone();
@@ -467,20 +488,18 @@ impl RootView {
                     )
                     .separator()
                     .item(
-                        PopupMenuItem::new(format!(
-                            "{} {}",
-                            icons::COPY,
-                            crate::tr!("复制远端路径")
-                        ))
-                        .on_click(move |_, _window, cx| {
-                            let path = copy_path.clone();
-                            super::update_root(&weak_copy, cx, move |view, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
-                                view.model
-                                    .toast(super::Notice::ok(crate::tr!("已复制远端路径到剪贴板")));
-                                cx.notify();
-                            });
-                        }),
+                        PopupMenuItem::new(crate::tr!("复制远端路径"))
+                            .icon(icons::ic(icons::COPY))
+                            .on_click(move |_, _window, cx| {
+                                let path = copy_path.clone();
+                                super::update_root(&weak_copy, cx, move |view, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+                                    view.model.toast(super::Notice::ok(crate::tr!(
+                                        "已复制远端路径到剪贴板"
+                                    )));
+                                    cx.notify();
+                                });
+                            }),
                     )
                 });
             list = list.child(row);
@@ -497,10 +516,10 @@ impl RootView {
             };
             let kind = match transfer.kind {
                 TransferKind::Upload => {
-                    format!("{} {}", icons::UPLOAD, crate::tr!("正在上传"))
+                    crate::tr!("正在上传")
                 }
                 TransferKind::Download => {
-                    format!("{} {}", icons::DOWNLOAD, crate::tr!("正在下载"))
+                    crate::tr!("正在下载")
                 }
             };
             let speed = format!("{:.1} KB/s", transfer.speed_bps / 1024.0);

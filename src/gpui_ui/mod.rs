@@ -181,11 +181,8 @@ pub struct CredentialInputs {
 impl RootView {
     fn new(model: Model, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx).placeholder(format!(
-                "{} {}",
-                icons::SEARCH,
-                crate::tr!("搜索主机…（⌘F）")
-            ))
+            gpui_kit::component::input::InputState::new(window, cx)
+                .placeholder(crate::tr!("搜索主机…（⌘F）"))
         });
         let sftp_path_input = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
@@ -701,10 +698,6 @@ fn selected_surface(cx: &App) -> gpui::Hsla {
 
 fn selected_border(cx: &App) -> gpui::Hsla {
     cx.theme().colors.list_active_border
-}
-
-fn chip_background(cx: &App) -> gpui::Hsla {
-    cx.theme().colors.muted
 }
 
 #[cfg(test)]

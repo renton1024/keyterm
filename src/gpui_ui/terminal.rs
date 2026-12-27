@@ -139,7 +139,7 @@ impl RootView {
                     .overflow_x_scroll()
                     .children(self.model.sessions.sessions.iter().map(|s| {
                         let id = s.id.clone();
-                        let label = format!("{} {}@{}", icons::TERMINAL, s.host.name, s.host.host);
+                        let label = format!("{}@{}", s.host.name, s.host.host);
                         let active = self.model.sessions.active.as_ref()
                             == Some(
                                 &self
@@ -179,6 +179,7 @@ impl RootView {
                                     }
                                 });
                             })
+                            .child(icons::icon(icons::TERMINAL, cx))
                             .child(label)
                     })),
             )
@@ -223,18 +224,15 @@ impl RootView {
                         self.model
                             .sessions
                             .active()
-                            .map(|s| format!("{} {}", icons::DOT_OK, s.status.label()))
+                            .map(|s| s.status.label())
                             .unwrap_or_default(),
                     )
                     .child(
                         Button::new("term-zoom-reset")
                             .ghost()
                             .compact()
-                            .label(format!(
-                                "{} {}",
-                                icons::RENAME,
-                                crate::tr!("恢复终端默认字号")
-                            ))
+                            .icon(icons::ic(icons::RENAME))
+                            .label(crate::tr!("恢复终端默认字号"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_zoom, cx, |view, _window, cx| {
                                     view.model.terminal.target_font_size =

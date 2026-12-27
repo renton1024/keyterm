@@ -1,4 +1,4 @@
-//! GPUI 前端底部状态栏。
+//! GPUI 前端底部状态栏：单色线性图标 + 快捷键提示。
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::config::{AppearanceMode, RenderBackend};
 
-use super::{Dialog, RootView, border_color, chip_background, icons, muted, success};
+use super::{Dialog, RootView, border_color, icons, muted, success};
 
 impl RootView {
     pub fn footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -29,20 +29,16 @@ impl RootView {
             .first()
             .cloned()
             .or_else(|| self.model.notice.clone());
-        let appearance_label = match self.model.settings.appearance {
+        let appearance_icon = match self.model.settings.appearance {
             AppearanceMode::System => icons::AUTO,
             AppearanceMode::Light => icons::SUN,
             AppearanceMode::Dark => icons::MOON,
         };
-        let font_label = format!(
-            "{} {}px",
-            icons::RENAME,
-            self.model.terminal.target_font_size.round() as u32
-        );
+        let font_size = self.model.terminal.target_font_size.round() as u32;
 
         div()
             .id("gpu-footer")
-            .h(px(36.0))
+            .h(px(32.0))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -62,7 +58,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("设置与数据"))
-                            .label(format!("{} {}", icons::SETTINGS, crate::tr!("设置与数据")))
+                            .icon(icons::ic(icons::SETTINGS))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_settings, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::Settings;
@@ -75,7 +71,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("切换主题外观"))
-                            .label(appearance_label)
+                            .icon(appearance_icon)
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_theme, cx, |view, _window, cx| {
                                     view.model.settings.appearance =
@@ -95,7 +91,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("恢复默认终端字号"))
-                            .label(font_label)
+                            .label(format!("A  {font_size}"))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_font, cx, |view, _window, cx| {
                                     view.model.terminal.target_font_size =
@@ -107,29 +103,23 @@ impl RootView {
                                 });
                             }),
                     )
-                    .child(
-                        div()
-                            .px(px(7.0))
-                            .py(px(2.0))
-                            .rounded_full()
-                            .bg(chip_background(cx))
-                            .text_color(muted(cx))
-                            .child(format!(
-                                "{} {}",
-                                icons::TERMINAL,
-                                if self.model.settings.render_backend == RenderBackend::Gpui {
-                                    "GPUI"
-                                } else {
-                                    "CPUI"
-                                }
-                            )),
-                    ),
+                    .child(icons::icon(icons::GROUPS, cx))
+                    .child(div().text_color(muted(cx)).child(
+                        if self.model.settings.render_backend == RenderBackend::Gpui {
+                            "GPUI"
+                        } else {
+                            "CPUI"
+                        },
+                    ))
+                    .child(div().pl_2().text_color(muted(cx)).child(crate::tr!(
+                        "双击主机即可连接 · 拖拽分隔条调整宽度 · ⌘F 搜索 · ⌘N 新增"
+                    ))),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
                     .child(if let Some(n) = notice {
                         div()
                             .text_color(if n.error {
@@ -137,26 +127,18 @@ impl RootView {
                             } else {
                                 success(cx)
                             })
-                            .child(format!(
-                                "{} {}",
-                                if n.error { icons::ERR } else { icons::OK },
-                                n.message
-                            ))
+                            .child(n.message)
+                    } else if !session_status.is_empty() {
+                        div().text_color(muted(cx)).child(session_status)
                     } else {
                         div()
-                            .text_color(muted(cx))
-                            .child(if session_status.is_empty() {
-                                format!("{} {}", icons::DOT_OK, crate::tr!("就绪"))
-                            } else {
-                                format!("{} {}", icons::DOT_OK, session_status.clone())
-                            })
                     })
                     .child(
                         Button::new("footer-tmux")
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("tmux 会话管理"))
-                            .label(format!("{} tmux", icons::TMUX))
+                            .icon(icons::ic(icons::TMUX))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_tmux, cx, |view, _window, cx| {
                                     if view.model.terminal_open {
@@ -176,7 +158,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("打开 / 关闭 SFTP 文件管理器"))
-                            .label(format!("{} SFTP", icons::SFTP))
+                            .icon(icons::ic(icons::SFTP))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_sftp, cx, |view, _window, cx| {
                                     if view.model.sftp.open {
@@ -193,7 +175,7 @@ impl RootView {
                             .ghost()
                             .compact()
                             .tooltip(crate::tr!("关于 Keyterm"))
-                            .label(format!("{} {}", icons::ABOUT, crate::tr!("关于 Keyterm")))
+                            .icon(icons::ic(icons::ABOUT))
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak_about, cx, |view, _window, cx| {
                                     view.model.dialog = Dialog::About;

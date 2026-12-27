@@ -4,8 +4,8 @@
 //! 之后所有 gpui-kit 原生控件（Button / Input / Select / Checkbox / TabBar / Tooltip）
 //! 与自绘 div 都读取同一套语义令牌，避免深浅主题混搭导致的低对比度问题。
 
-use gpui::{App, Background, linear_color_stop, linear_gradient};
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeRegistry};
+use gpui::App;
+use gpui_kit::component::{Theme, ThemeRegistry};
 
 const KEYTERM_THEMES: &str = include_str!("keyterm_themes.json");
 
@@ -38,26 +38,4 @@ pub(crate) fn apply_fonts(settings: &crate::config::Settings, cx: &mut App) {
     let light = std::rc::Rc::make_mut(&mut theme.light_theme);
     light.font_family = ui.map(Into::into);
     light.mono_font_family = mono.map(Into::into);
-}
-
-/// Keyterm 品牌蓝紫渐变（用于 K 徽标与主行动按钮），与浅/深主题自适应。
-pub(crate) fn brand_gradient(cx: &App) -> Background {
-    let primary = cx.theme().colors.primary;
-    let accent = cx.theme().colors.accent;
-    linear_gradient(
-        135.0,
-        linear_color_stop(primary, 0.0),
-        linear_color_stop(accent, 1.0),
-    )
-}
-
-/// 主机头像的柔和蓝紫渐变。
-pub(crate) fn avatar_gradient(cx: &App) -> Background {
-    let primary = cx.theme().colors.primary;
-    let accent = cx.theme().colors.accent;
-    linear_gradient(
-        135.0,
-        linear_color_stop(primary.alpha(0.36), 0.0),
-        linear_color_stop(accent.alpha(0.14), 1.0),
-    )
 }
