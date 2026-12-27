@@ -1,6 +1,6 @@
 [package]
 name = "keyterm"
-version = "0.9.2"
+version = "0.9.3"
 edition = "2024"
 description = "A lightweight, native SSH terminal launcher with built-in SSH client, with independent GPUI Kit and CPUI frontends"
 license = "MIT"
