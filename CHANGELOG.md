@@ -2,6 +2,12 @@
 
 本文件记录 Keyterm 的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.9.2] - 2026-12-27
+
+### Fixed
+
+- **gpui**: defer view updates from event callbacks to restore all clicks
+
 ## [0.9.1] - 2026-12-27
 
 ### Fixed
