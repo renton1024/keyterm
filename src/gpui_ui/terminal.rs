@@ -227,7 +227,6 @@ impl RootView {
                     }),
             );
 
-        let weak_zoom = self.weak.clone();
         let body = self.terminal_body(window, cx);
         motion::slide_in_right(
             div()
@@ -239,43 +238,7 @@ impl RootView {
                 .flex_col()
                 .bg(cx.theme().colors.background)
                 .child(tab_bar)
-                .child(body)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_1()
-                        .text_xs()
-                        .text_color(muted(cx))
-                        .border_t_1()
-                        .border_color(border_color(cx))
-                        .child(
-                            self.model
-                                .sessions
-                                .active()
-                                .map(|s| s.status.label())
-                                .unwrap_or_default(),
-                        )
-                        .child(
-                            Button::new("term-zoom-reset")
-                                .ghost()
-                                .compact()
-                                .icon(icons::ic(icons::RENAME))
-                                .label(crate::tr!("恢复终端默认字号"))
-                                .on_click(move |_, _window, cx| {
-                                    super::update_root(&weak_zoom, cx, |view, _window, cx| {
-                                        view.model.terminal.target_font_size =
-                                            crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
-                                        view.model.terminal.font_dirty = true;
-                                        view.model.terminal.last_font_change =
-                                            Some(std::time::Instant::now());
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
-                ),
+                .child(body),
             "gpu-terminal-enter",
             0,
             52.0,

@@ -115,31 +115,42 @@ impl RootView {
                             "CPUI"
                         },
                     ))
-                    .child(div().pl_2().text_color(muted(cx)).child(crate::tr!(
-                        "双击主机即可连接 · 拖拽分隔条调整宽度 · ⌘F 搜索 · ⌘N 新增"
-                    ))),
+                    .child(
+                        div()
+                            .pl_2()
+                            .text_color(if let Some(n) = notice.as_ref() {
+                                if n.error {
+                                    super::danger(cx)
+                                } else {
+                                    success(cx)
+                                }
+                            } else {
+                                muted(cx)
+                            })
+                            .child(if let Some(n) = notice {
+                                motion::slide_in_right(
+                                    div().child(n.message.clone()),
+                                    format!("gpu-notice-{}", n.message),
+                                    0,
+                                    18.0,
+                                    360,
+                                )
+                                .into_any_element()
+                            } else {
+                                div()
+                                    .child(crate::tr!(
+                                        "双击主机即可连接 · 拖拽分隔条调整宽度 · ⌘F 搜索 · ⌘N 新增"
+                                    ))
+                                    .into_any_element()
+                            }),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(if let Some(n) = notice {
-                        motion::slide_in_right(
-                            div()
-                                .text_color(if n.error {
-                                    super::danger(cx)
-                                } else {
-                                    success(cx)
-                                })
-                                .child(n.message.clone()),
-                            format!("gpu-notice-{}", n.message),
-                            0,
-                            18.0,
-                            360,
-                        )
-                        .into_any_element()
-                    } else if !session_status.is_empty() {
+                    .child(if !session_status.is_empty() {
                         div()
                             .flex()
                             .items_center()
