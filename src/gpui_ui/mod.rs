@@ -10,6 +10,7 @@ mod select;
 mod sftp;
 mod sidebar;
 mod terminal;
+mod theme;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -60,6 +61,7 @@ pub fn run(ipc: Option<IpcServer>, initial_connect: Option<String>) {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            theme::install(cx);
             let settings = config::load_settings();
             apply_appearance(&settings.appearance, cx);
             let wake_flag = Arc::new(AtomicBool::new(false));
@@ -238,10 +240,15 @@ impl RootView {
 
     pub fn tick(&mut self, cx: &mut Context<Self>) {
         let clipboard_read = || cx.read_from_clipboard().and_then(|item| item.text());
-        self.model.tick(clipboard_read, |text| {
+        let outcome = self.model.tick(clipboard_read, |text| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
         });
-        cx.notify();
+        if outcome.focus_window {
+            cx.activate(true);
+        }
+        if outcome.redraw {
+            cx.notify();
+        }
     }
 
     /// 同步编辑器输入控件到当前 EditorFields。
@@ -407,7 +414,6 @@ impl Render for RootView {
             .flex()
             .bg(cx.theme().colors.background)
             .text_color(cx.theme().colors.foreground)
-            .font_family("SF Pro Text")
             .track_focus(&self.focus_handle)
             .on_key_down(move |event, _window, cx| {
                 let keystroke = event.keystroke.clone();
@@ -483,6 +489,34 @@ fn danger(cx: &App) -> gpui::Hsla {
 
 fn success(cx: &App) -> gpui::Hsla {
     cx.theme().colors.success
+}
+
+fn warning(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.warning
+}
+
+fn foreground(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.foreground
+}
+
+fn surface(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.list
+}
+
+fn surface_hover(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.list_hover
+}
+
+fn selected_surface(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.list_active
+}
+
+fn selected_border(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.list_active_border
+}
+
+fn chip_background(cx: &App) -> gpui::Hsla {
+    cx.theme().colors.muted
 }
 
 #[cfg(test)]

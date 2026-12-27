@@ -10,11 +10,12 @@ use gpui_kit::component::{
 
 use crate::model::TreeKey;
 
-use super::{RootView, accent, border_color, muted};
+use super::{RootView, accent, foreground, muted, surface_hover, warning};
 
 impl RootView {
     pub fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = self.weak.clone();
+        let weak_brand = self.weak.clone();
         let collapsed = self.model.sidebar_collapsed;
         let width = if collapsed {
             px(44.0)
@@ -29,36 +30,76 @@ impl RootView {
             .flex()
             .flex_col()
             .border_r_1()
-            .border_color(border_color(cx))
+            .border_color(cx.theme().colors.sidebar_border)
             .bg(cx.theme().colors.sidebar)
-            .child(
+            .child(if collapsed {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px_2()
+                    .pt_4()
+                    .pb_3()
+                    .child(
+                        Button::new("collapse-sidebar")
+                            .ghost()
+                            .compact()
+                            .label("»")
+                            .on_click(move |_, _window, cx| {
+                                super::update_root(&weak_brand, cx, |view, _window, cx| {
+                                    view.model.sidebar_collapsed = false;
+                                    cx.notify();
+                                });
+                            }),
+                    )
+            } else {
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_3()
-                    .pt_3()
-                    .pb_2()
+                    .px_4()
+                    .pt_4()
+                    .pb_3()
                     .child(
-                        gpui::div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(accent(cx))
-                            .child("Keyterm"),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w(px(22.0))
+                                    .h(px(22.0))
+                                    .rounded_md()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(accent(cx))
+                                    .text_color(cx.theme().colors.accent_foreground)
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .child("K"),
+                            )
+                            .child(
+                                gpui::div()
+                                    .text_base()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(foreground(cx))
+                                    .child("Keyterm"),
+                            ),
                     )
                     .child(
                         Button::new("collapse-sidebar")
                             .ghost()
                             .compact()
-                            .label(if collapsed { "»" } else { "«" })
+                            .label("«")
                             .on_click(move |_, _window, cx| {
                                 super::update_root(&weak, cx, |view, _window, cx| {
-                                    view.model.sidebar_collapsed = !view.model.sidebar_collapsed;
+                                    view.model.sidebar_collapsed = true;
                                     cx.notify();
                                 });
                             }),
-                    ),
-            );
+                    )
+            });
 
         if collapsed {
             let weak_expand = self.weak.clone();
@@ -237,7 +278,7 @@ impl RootView {
         };
         let dot_color = match latency {
             Some(ms) if ms < 80 => Some(super::success(cx)),
-            Some(ms) if ms < 250 => Some(gpui::hsla(0.13, 0.85, 0.62, 1.0)),
+            Some(ms) if ms < 250 => Some(warning(cx)),
             Some(_) => Some(super::danger(cx)),
             None => None,
         };
@@ -318,10 +359,11 @@ impl RootView {
         }
 
         if selected {
-            row.bg(gpui::hsla(0.66, 0.5, 0.35, 0.24))
-                .text_color(gpui::rgb(0xf8_f9_fa))
+            row.bg(cx.theme().colors.sidebar_accent)
+                .text_color(cx.theme().colors.sidebar_accent_foreground)
         } else {
-            row.hover(|div| div.bg(gpui::hsla(0.6, 0.18, 0.24, 0.7)))
+            row.text_color(cx.theme().colors.sidebar_foreground)
+                .hover(|d| d.bg(surface_hover(cx)))
         }
     }
 }

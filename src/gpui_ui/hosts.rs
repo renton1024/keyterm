@@ -2,12 +2,15 @@
 use gpui_kit::component::ActiveTheme as _;
 
 use gpui::prelude::*;
-use gpui::{Context, Window, div};
+use gpui::{Context, Window, div, px};
 use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::model::Host;
 
-use super::{RootView, accent, border_color, muted, success};
+use super::{
+    RootView, accent, border_color, chip_background, foreground, muted, selected_border,
+    selected_surface, success, surface, surface_hover, warning,
+};
 
 impl RootView {
     pub fn hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -30,23 +33,35 @@ impl RootView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_5()
-                    .pt_4()
-                    .pb_3()
-                    .text_lg()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(match self.model.tree_selected.as_ref() {
-                        Some(crate::model::TreeKey::Favorites) => {
-                            crate::tr!("收藏主机").to_string()
-                        }
-                        Some(crate::model::TreeKey::Recent) => crate::tr!("最近连接").to_string(),
-                        Some(crate::model::TreeKey::Group(g)) => g.clone(),
-                        Some(crate::model::TreeKey::Ungrouped) => crate::tr!("未分组").to_string(),
-                        _ => crate::tr!("全部主机").to_string(),
-                    })
+                    .px_6()
+                    .pt_5()
+                    .pb_4()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(foreground(cx))
+                            .child(match self.model.tree_selected.as_ref() {
+                                Some(crate::model::TreeKey::Favorites) => {
+                                    crate::tr!("收藏主机").to_string()
+                                }
+                                Some(crate::model::TreeKey::Recent) => {
+                                    crate::tr!("最近连接").to_string()
+                                }
+                                Some(crate::model::TreeKey::Group(g)) => g.clone(),
+                                Some(crate::model::TreeKey::Ungrouped) => {
+                                    crate::tr!("未分组").to_string()
+                                }
+                                _ => crate::tr!("全部主机").to_string(),
+                            }),
+                    )
                     .child(
                         div()
                             .text_xs()
+                            .px_2()
+                            .py_1()
+                            .rounded_full()
+                            .bg(chip_background(cx))
                             .text_color(muted(cx))
                             .child(crate::tf!("{} 台主机", visible.len())),
                     ),
@@ -80,7 +95,7 @@ impl RootView {
                     let color = if ms < 80 {
                         success(cx)
                     } else if ms < 250 {
-                        gpui::hsla(0.13, 0.85, 0.62, 1.0)
+                        warning(cx)
                     } else {
                         super::danger(cx)
                     };
@@ -88,6 +103,23 @@ impl RootView {
                 }
                 Some(crate::latency::Latency::Unreachable) => ("—".into(), super::danger(cx)),
                 _ => ("…".into(), muted(cx)),
+            };
+            let initial = host
+                .name
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            let row_bg = if is_selected {
+                selected_surface(cx)
+            } else {
+                surface(cx)
+            };
+            let row_hover_bg = if is_selected {
+                selected_surface(cx)
+            } else {
+                surface_hover(cx)
             };
 
             let row = div()
@@ -97,19 +129,16 @@ impl RootView {
                 .justify_between()
                 .px_4()
                 .py_3()
-                .mt_2()
+                .mt_3()
                 .rounded_lg()
                 .border_1()
                 .border_color(if is_selected {
-                    accent(cx)
+                    selected_border(cx)
                 } else {
                     border_color(cx)
                 })
-                .bg(if is_selected {
-                    gpui::hsla(0.66, 0.5, 0.32, 0.2)
-                } else {
-                    gpui::rgb(0x11_17_24).into()
-                })
+                .bg(row_bg)
+                .hover(move |d| d.bg(row_hover_bg))
                 .cursor_pointer()
                 .on_click(move |event, _window, cx| {
                     let host = connect_host.clone();
@@ -128,27 +157,49 @@ impl RootView {
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap_1()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .w(px(36.0))
+                                .h(px(36.0))
+                                .rounded_lg()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(accent(cx).alpha(0.14))
+                                .text_color(accent(cx))
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child(initial),
+                        )
                         .child(
                             div()
                                 .flex()
-                                .items_center()
-                                .gap_2()
-                                .text_sm()
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .child(host.name.clone())
+                                .flex_col()
+                                .gap_1()
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .bg(gpui::hsla(0.66, 0.4, 0.3, 0.25))
-                                        .text_color(accent(cx))
-                                        .child(group),
-                                ),
-                        )
-                        .child(div().text_xs().text_color(muted(cx)).child(address)),
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(foreground(cx))
+                                        .child(host.name.clone())
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .px_2()
+                                                .py_1()
+                                                .rounded_sm()
+                                                .bg(chip_background(cx))
+                                                .text_color(muted(cx))
+                                                .child(group),
+                                        ),
+                                )
+                                .child(div().text_xs().text_color(muted(cx)).child(address)),
+                        ),
                 )
                 .child(
                     div()
@@ -184,10 +235,11 @@ impl RootView {
             );
         }
         // 详情卡片置于列表下方：选中主机时列表行不会位移，双击落点保持稳定。
+        col = col.child(list);
         if let Some(host) = selected {
             col = col.child(self.host_detail(host, window, cx));
         }
-        col.child(list)
+        col
     }
 
     fn host_detail(
@@ -214,11 +266,12 @@ impl RootView {
             .flex_shrink_0()
             .mx_4()
             .mt_2()
+            .mb_2()
             .p_4()
             .rounded_lg()
             .border_1()
             .border_color(border_color(cx))
-            .bg(gpui::rgb(0x11_17_24))
+            .bg(surface(cx))
             .flex()
             .justify_between()
             .items_center()
@@ -231,6 +284,7 @@ impl RootView {
                         div()
                             .text_base()
                             .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(foreground(cx))
                             .child(host.name.clone()),
                     )
                     .child(div().text_xs().text_color(muted(cx)).child(format!(

@@ -6,6 +6,7 @@ use gpui::{
     Context, Div, HighlightStyle, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, StyledText, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use termwiz::cell::Intensity;
 use termwiz::color::ColorAttribute;
@@ -13,18 +14,33 @@ use termwiz::color::ColorAttribute;
 use crate::embedded::session::Control;
 use crate::embedded::termwiz_screen::{MouseEventKind, MouseMode, MouseMods, line_height};
 
-use super::{RootView, accent, border_color, muted};
+use super::{RootView, accent, border_color, foreground, muted, selected_surface, surface};
 
-const PALETTE: [u32; 16] = [
+const PALETTE_DARK: [u32; 16] = [
     0x2b_32_40, 0xe0_6c_75, 0x98_c3_79, 0xe5_c0_7b, 0x61_af_ef, 0xc6_78_dd, 0x56_b6_c2, 0xd7_dc_e5,
     0x5c_66_78, 0xf2_8f_98, 0xb5_d9_94, 0xf2_d3_9b, 0x8c_c6_f8, 0xdd_a2_ef, 0x8f_d3_dc, 0xf8_f9_fa,
 ];
 
-fn color_of(attr: ColorAttribute, bold: bool) -> gpui::Hsla {
+const PALETTE_LIGHT: [u32; 16] = [
+    0x1f_29_37, 0xc0_26_26, 0x15_80_3d, 0xa1_62_07, 0x1d_4e_d8, 0x7e_22_ce, 0x0e_74_90, 0x33_41_55,
+    0x64_74_8b, 0xdc_26_26, 0x16_a3_4a, 0xb4_53_09, 0x25_63_eb, 0x93_33_ea, 0x08_91_b2, 0x0f_17_2a,
+];
+
+fn color_of(attr: ColorAttribute, bold: bool, dark: bool) -> gpui::Hsla {
     match attr {
-        ColorAttribute::Default => gpui::rgb(if bold { 0xf8_f9_fa } else { 0xd7_dc_e5 }).into(),
+        ColorAttribute::Default => {
+            let default_fg = if dark {
+                if bold { 0xf3_f6_fc } else { 0xd7_de_ed }
+            } else if bold {
+                0x0f_17_2a
+            } else {
+                0x1e_29_3b
+            };
+            gpui::rgb(default_fg).into()
+        }
         ColorAttribute::PaletteIndex(idx) => {
-            gpui::rgb(PALETTE[(idx as usize) % PALETTE.len()]).into()
+            let palette = if dark { &PALETTE_DARK } else { &PALETTE_LIGHT };
+            gpui::rgb(palette[(idx as usize) % palette.len()]).into()
         }
         ColorAttribute::TrueColorWithPaletteFallback(color, _)
         | ColorAttribute::TrueColorWithDefaultFallback(color) => {
@@ -112,7 +128,7 @@ impl RootView {
             .py_2()
             .border_b_1()
             .border_color(border_color(cx))
-            .bg(gpui::rgb(0x0f_14_20))
+            .bg(cx.theme().colors.tab_bar)
             .child(
                 div()
                     .id("gpu-term-tabs")
@@ -145,11 +161,11 @@ impl RootView {
                             .rounded_md()
                             .text_xs()
                             .bg(if active {
-                                gpui::hsla(0.66, 0.5, 0.35, 0.25)
+                                selected_surface(cx)
                             } else {
-                                gpui::rgb(0x14_1b_28).into()
+                                surface(cx)
                             })
-                            .text_color(if active { accent(cx) } else { muted(cx) })
+                            .text_color(if active { foreground(cx) } else { muted(cx) })
                             .cursor_pointer()
                             .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                                 let id = tab_id.clone();
@@ -188,7 +204,7 @@ impl RootView {
             .h_full()
             .flex()
             .flex_col()
-            .bg(gpui::rgb(0x0b_0f_17))
+            .bg(cx.theme().colors.background)
             .child(tab_bar)
             .child(body)
             .child(
@@ -228,10 +244,24 @@ impl RootView {
             )
     }
 
-    fn terminal_body(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn terminal_body(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let font_size = self.model.terminal.render_font_size;
         let lh = line_height(font_size);
         let padding = crate::embedded::termwiz_screen::TERMINAL_PADDING;
+        let dark = cx.theme().mode.is_dark();
+        let term_bg = cx.theme().colors.background;
+        let selection_bg = cx.theme().colors.selection;
+        let cursor_bg = accent(cx);
+        let cursor_fg: gpui::Hsla = if dark {
+            gpui::rgb(0x0e_12_1a).into()
+        } else {
+            gpui::rgb(0xff_ff_ff).into()
+        };
+        let mono = cx.theme().mono_font_family.clone();
         let rows: Vec<Div> = if let Some(session) = self.model.sessions.active() {
             let (rows, cols) = session.screen.size();
             let rows = rows as usize;
@@ -255,7 +285,7 @@ impl RootView {
                     .items_center()
                     .h(px(lh))
                     .whitespace_nowrap()
-                    .font_family("SF Mono")
+                    .font_family(mono.clone())
                     .text_size(px(font_size));
                 let Some(cells) = session.screen.row_cells(logical_row) else {
                     out.push(line);
@@ -269,10 +299,10 @@ impl RootView {
                     let cell = &cells[col];
                     let attrs = cell.attrs();
                     let bold = attrs.intensity() == Intensity::Bold;
-                    let fg = color_of(attrs.foreground(), bold);
+                    let fg = color_of(attrs.foreground(), bold, dark);
                     let bg = match attrs.background() {
-                        ColorAttribute::Default => gpui::rgb(0x0b_0f_17).into(),
-                        other => color_of(other, false),
+                        ColorAttribute::Default => term_bg,
+                        other => color_of(other, false, dark),
                     };
                     let selected = sel_range.is_some_and(|(a, b)| col >= a && col < b);
                     let is_cursor = cursor_visible
@@ -289,9 +319,9 @@ impl RootView {
                     let mut style = HighlightStyle {
                         color: Some(fg),
                         background_color: if selected {
-                            Some(gpui::hsla(0.6, 0.8, 0.5, 0.45))
+                            Some(selection_bg)
                         } else if is_cursor {
-                            Some(gpui::hsla(0.58, 0.85, 0.65, 0.85))
+                            Some(cursor_bg)
                         } else if attrs.background() != ColorAttribute::Default {
                             Some(bg)
                         } else {
@@ -300,7 +330,7 @@ impl RootView {
                         ..Default::default()
                     };
                     if is_cursor {
-                        style.color = Some(gpui::rgb(0x0b_0f_17).into());
+                        style.color = Some(cursor_fg);
                     }
                     if bold {
                         style.font_weight = Some(gpui::FontWeight::SEMIBOLD);
@@ -328,7 +358,7 @@ impl RootView {
             .min_h_0()
             .overflow_hidden()
             .p(px(padding))
-            .font_family("SF Mono")
+            .font_family(mono)
             .text_size(px(font_size))
             .track_focus(&self.focus_handle)
             .cursor_pointer()

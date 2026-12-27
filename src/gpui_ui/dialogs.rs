@@ -12,7 +12,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 
-use super::{Dialog, RootView, SftpInputKind, accent, border_color, muted};
+use super::{Dialog, RootView, SftpInputKind, border_color, foreground, muted};
 
 impl RootView {
     pub fn dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -24,7 +24,7 @@ impl RootView {
             .id("gpu-dialog-overlay")
             .absolute()
             .inset_0()
-            .bg(gpui::hsla(0.0, 0.0, 0.0, 0.62))
+            .bg(cx.theme().colors.overlay)
             .flex()
             .items_center()
             .justify_center()
@@ -37,8 +37,9 @@ impl RootView {
         let panel = div()
             .id("gpu-dialog-panel")
             .w(px(560.0))
-            .max_h(px(580.0))
-            .p_5()
+            .max_h(px(620.0))
+            .overflow_y_scroll()
+            .p_6()
             .rounded_xl()
             .border_1()
             .border_color(border_color(cx))
@@ -86,7 +87,7 @@ impl RootView {
             div()
                 .text_base()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(accent(cx))
+                .text_color(foreground(cx))
                 .child(title),
         );
         if let Some(sub) = subtitle {
@@ -233,6 +234,7 @@ impl RootView {
         body = body.child(
             div()
                 .flex()
+                .flex_wrap()
                 .gap_4()
                 .child(
                     Checkbox::new("editor-favorite")
@@ -823,7 +825,7 @@ impl RootView {
                     .px_2()
                     .py_2()
                     .rounded_md()
-                    .bg(gpui::rgb(0x0f_14_20))
+                    .bg(cx.theme().colors.list)
                     .child(div().text_sm().child(name))
                     .child(
                         div()

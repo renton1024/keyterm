@@ -19,6 +19,13 @@ use crate::model::{Host, TreeKey, now_secs};
 use crate::ssh;
 use crate::ssh_config;
 
+/// `Model::tick` 的结果：只有确有变化时前端才请求重绘。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TickOutcome {
+    pub redraw: bool,
+    pub focus_window: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Notice {
     pub message: String,
@@ -846,11 +853,12 @@ impl Model {
     }
 
     /// 每 50ms 调用一次：消费会话事件、IPC 命令、延迟探测结果与剪贴板动作。
+    /// 仅返回是否需要重绘，避免空闲时无谓的全树重建与 GPU 提交。
     pub fn tick(
         &mut self,
         clipboard_read: impl Fn() -> Option<String>,
         clipboard_write: impl FnMut(&str),
-    ) {
+    ) -> TickOutcome {
         let mut clipboard_write = clipboard_write;
         let mut redraw = false;
         let mut focus_window = false;
@@ -876,7 +884,7 @@ impl Model {
         if self.latency.has_pending() {
             redraw = true;
         }
-        if self.sessions.drain_all() || !self.sessions.is_empty() {
+        if self.sessions.drain_all() {
             redraw = true;
         }
         if self.terminal.font_dirty
@@ -963,13 +971,13 @@ impl Model {
             self.begin_connect(host);
             redraw = true;
         }
-        if focus_window {
-            // 由调用方激活窗口；这里仅保留标记。
-        }
         if self.wake_flag.swap(false, Ordering::AcqRel) {
             redraw = true;
         }
-        let _ = redraw;
+        TickOutcome {
+            redraw,
+            focus_window,
+        }
     }
 
     fn handle_sftp_event(&mut self, session_id: &str, event: SftpEvent) {

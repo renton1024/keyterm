@@ -265,7 +265,7 @@ impl RootView {
                     .py_1()
                     .text_xs()
                     .cursor_pointer()
-                    .hover(|d| d.bg(gpui::hsla(0.6, 0.18, 0.24, 0.7)))
+                    .hover(|d| d.bg(cx.theme().colors.list_hover))
                     .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                         super::update_root(&weak_parent, cx, |view, _window, cx| {
                             view.model.sftp_list_parent();
@@ -308,11 +308,11 @@ impl RootView {
                     .text_xs()
                     .cursor_pointer()
                     .bg(if selected {
-                        gpui::hsla(0.66, 0.5, 0.35, 0.24)
+                        cx.theme().colors.list_active
                     } else {
                         gpui::transparent_black()
                     })
-                    .hover(|d| d.bg(gpui::hsla(0.6, 0.18, 0.24, 0.7)))
+                    .hover(|d| d.bg(cx.theme().colors.list_hover))
                     .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
                         let click_count = event.click_count;
                         super::update_root(&weak_entry, cx, move |view, _window, cx| {
