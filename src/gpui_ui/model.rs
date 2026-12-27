@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::{self, Config, ConnectionMode, Settings};
 use crate::embedded::history::{HistorySource, HistoryStore, load_local_histories};
-use crate::embedded::session::{self, Control, SessionStatus};
+use crate::embedded::session::{self, AuthPrompt, Control, SessionStatus};
 use crate::embedded::sftp::{RemoteEntry, SftpEvent, TransferKind};
 use crate::embedded::termwiz_screen::{Selection, clamp_font_size};
 use crate::embedded::tmux::{self, TmuxRequest};
@@ -179,6 +179,8 @@ pub enum Dialog {
     None,
     Editor,
     Credential,
+    /// 会话认证提示（主机密钥确认、密码、keyboard-interactive），按会话 ID 定位。
+    Prompt(String),
     Delete(String),
     Settings,
     About,
@@ -670,6 +672,46 @@ impl Model {
         );
     }
 
+    /// 读取当前需要界面回答的认证提示，供模态弹窗渲染。
+    pub fn active_prompt(&self, session_id: &str) -> Option<AuthPrompt> {
+        self.sessions
+            .sessions
+            .iter()
+            .find(|s| s.id == session_id)
+            .and_then(|s| s.prompt.as_ref())
+            .map(|p| p.prompt.clone())
+    }
+
+    /// 回答会话的认证提示；`trust` 会由 embedded 层写回 known_hosts。
+    pub fn answer_prompt(&mut self, session_id: &str, answers: Vec<String>) {
+        if let Some(index) = self
+            .sessions
+            .sessions
+            .iter()
+            .position(|s| s.id == session_id)
+        {
+            self.sessions.active = Some(index);
+            if let Some(prompt) = self.sessions.sessions[index].prompt.take() {
+                prompt.answer(answers);
+            }
+        }
+        self.dialog = Dialog::None;
+    }
+
+    /// 放弃回答认证提示：丢弃 oneshot 发送端，让后台 SSH 会话安全取消。
+    pub fn cancel_prompt(&mut self, session_id: &str) {
+        if let Some(index) = self
+            .sessions
+            .sessions
+            .iter()
+            .position(|s| s.id == session_id)
+        {
+            self.sessions.active = Some(index);
+            drop(self.sessions.sessions[index].prompt.take());
+        }
+        self.dialog = Dialog::None;
+    }
+
     pub fn save_editor(&mut self) {
         let host = match self.editor.to_host() {
             Ok(host) => host,
@@ -1006,6 +1048,23 @@ impl Model {
             self.handle_sftp_event(&sid, event);
         }
 
+        // 认证提示（主机密钥确认 / 密码 / keyboard-interactive）以模态弹窗呈现。
+        let prompt_session = self
+            .sessions
+            .sessions
+            .iter()
+            .find(|s| s.prompt.is_some())
+            .map(|s| s.id.clone());
+        if let Some(id) = prompt_session {
+            if self.dialog != Dialog::Prompt(id.clone()) {
+                self.dialog = Dialog::Prompt(id);
+                redraw = true;
+            }
+        } else if matches!(self.dialog, Dialog::Prompt(_)) {
+            self.dialog = Dialog::None;
+            redraw = true;
+        }
+
         if let Some(target) = self.pending_connect.take()
             && let Some(host) = self.find_host(&target)
         {
@@ -1144,5 +1203,64 @@ impl Model {
 impl CredentialFields {
     pub fn clear(&mut self) {
         *self = CredentialFields::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::embedded::known_hosts::HostKeyInfo;
+    use crate::embedded::session::{ActivePrompt, EmbeddedSession};
+    use tokio::sync::oneshot;
+
+    fn model_with_prompt(prompt: AuthPrompt) -> (Model, oneshot::Receiver<Vec<String>>) {
+        let mut model = Model::new(None, None, Arc::new(AtomicBool::new(false)));
+        let (session, _rx) = EmbeddedSession::for_ui_test(Host::default(), &[], "");
+        let (tx, reply) = oneshot::channel();
+        let mut session = session;
+        session.prompt = Some(ActivePrompt {
+            prompt,
+            reply: Some(tx),
+        });
+        model.sessions.insert_test_session(session);
+        (model, reply)
+    }
+
+    fn host_key_prompt() -> AuthPrompt {
+        AuthPrompt::HostKey {
+            info: HostKeyInfo {
+                fingerprint: "SHA256:example".into(),
+                key_type: "ssh-ed25519".into(),
+                entry_line: "example ssh-ed25519 AAAA".into(),
+            },
+            changed_from: None,
+        }
+    }
+
+    #[test]
+    fn host_key_prompt_surfaces_as_dialog_and_trust_answers() {
+        let (mut model, mut reply) = model_with_prompt(host_key_prompt());
+        let outcome = model.tick(|| None, |_| {});
+        assert!(outcome.redraw);
+        assert!(matches!(&model.dialog, Dialog::Prompt(id) if id == "test-session"));
+        assert!(matches!(
+            model.active_prompt("test-session"),
+            Some(AuthPrompt::HostKey { .. })
+        ));
+
+        model.answer_prompt("test-session", vec!["trust".into()]);
+        assert_eq!(model.dialog, Dialog::None);
+        assert_eq!(reply.try_recv().ok(), Some(vec!["trust".to_string()]));
+    }
+
+    #[test]
+    fn cancelling_prompt_drops_reply_so_session_aborts() {
+        let (mut model, mut reply) = model_with_prompt(AuthPrompt::Password {
+            instruction: "输入密码".into(),
+        });
+        assert!(model.tick(|| None, |_| {}).redraw);
+        model.cancel_prompt("test-session");
+        assert_eq!(model.dialog, Dialog::None);
+        assert!(reply.try_recv().is_err());
     }
 }

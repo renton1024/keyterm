@@ -146,6 +146,9 @@ pub struct RootView {
     pub editor_inputs: EditorInputs,
     pub editor_forward_inputs: Vec<ForwardInputs>,
     pub credential_inputs: CredentialInputs,
+    /// 会话认证提示（密码 / keyboard-interactive）的动态输入控件。
+    pub prompt_inputs: Vec<Entity<gpui_kit::component::input::InputState>>,
+    pub prompt_remember: bool,
     pub tmux_input: Entity<gpui_kit::component::input::InputState>,
     pub choice_selects: [select::ChoiceState; 9],
     /// 记录上一次点击的主机行，用于点击计数因重绘丢失时兜底识别双击。
@@ -255,6 +258,8 @@ impl RootView {
             editor_inputs,
             editor_forward_inputs: Vec::new(),
             credential_inputs,
+            prompt_inputs: Vec::new(),
+            prompt_remember: false,
             tmux_input,
             choice_selects,
             last_host_click: None,
@@ -489,6 +494,43 @@ impl RootView {
             .to_string();
     }
 
+    /// 按认证提示的字段数准备输入控件；已存在的控件保持内容，避免重绘丢失输入。
+    pub fn sync_prompt_inputs(
+        &mut self,
+        count: usize,
+        masked: impl Fn(usize) -> bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        while self.prompt_inputs.len() > count {
+            self.prompt_inputs.pop();
+        }
+        while self.prompt_inputs.len() < count {
+            let is_masked = masked(self.prompt_inputs.len());
+            self.prompt_inputs.push(cx.new(|cx| {
+                let mut input = gpui_kit::component::input::InputState::new(window, cx);
+                if is_masked {
+                    input = input.masked(true);
+                }
+                input
+            }));
+        }
+    }
+
+    pub fn read_prompt_inputs(&self, cx: &Context<Self>) -> Vec<String> {
+        self.prompt_inputs
+            .iter()
+            .map(|input| input.read(cx).value().to_string())
+            .collect()
+    }
+
+    pub fn clear_prompt_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in &self.prompt_inputs {
+            input.update(cx, |state, cx| state.set_value(String::new(), window, cx));
+        }
+        self.prompt_remember = false;
+    }
+
     fn handle_shortcuts(
         &mut self,
         k: &gpui::Keystroke,
@@ -498,7 +540,13 @@ impl RootView {
         let m = k.modifiers;
         if self.model.dialog != Dialog::None {
             if k.key == "escape" {
-                self.model.dialog = Dialog::None;
+                if let Dialog::Prompt(id) = &self.model.dialog {
+                    let id = id.clone();
+                    self.model.cancel_prompt(&id);
+                    self.clear_prompt_inputs(window, cx);
+                } else {
+                    self.model.dialog = Dialog::None;
+                }
                 cx.notify();
                 return true;
             }

@@ -5,6 +5,8 @@ use gpui::prelude::*;
 use std::path::PathBuf;
 
 use gpui::{AnyElement, App, Context, Entity, Window, div, px};
+
+use crate::embedded::session::AuthPrompt;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
@@ -29,8 +31,11 @@ impl RootView {
             .justify_center()
             .on_mouse_down(gpui::MouseButton::Left, move |_, _window, cx| {
                 super::update_root(&weak_close, cx, |view, _window, cx| {
-                    view.model.dialog = Dialog::None;
-                    cx.notify();
+                    // 认证提示必须由用户明确信任或拒绝，避免点击遮罩误关后会话一直挂起。
+                    if !matches!(view.model.dialog, Dialog::Prompt(_)) {
+                        view.model.dialog = Dialog::None;
+                        cx.notify();
+                    }
                 });
             });
         let panel = div()
@@ -68,6 +73,7 @@ impl RootView {
             Dialog::None => div().hidden().into_any_element(),
             Dialog::Editor => self.editor_dialog(window, cx).into_any_element(),
             Dialog::Credential => self.credential_dialog(window, cx).into_any_element(),
+            Dialog::Prompt(id) => self.prompt_dialog(id, window, cx).into_any_element(),
             Dialog::Delete(id) => self.delete_dialog(id, window, cx).into_any_element(),
             Dialog::Settings => self.settings_dialog(window, cx).into_any_element(),
             Dialog::About => self.about_dialog(window, cx).into_any_element(),
@@ -560,6 +566,324 @@ impl RootView {
                             }),
                     ),
             )
+    }
+
+    /// 会话认证提示（主机密钥确认、密码、keyboard-interactive）。
+    ///
+    /// 与 cpui 前端共用 `embedded::session::AuthPrompt` 协议；主机密钥确认后
+    /// 由 embedded 层写回 `~/.ssh/known_hosts`，与 OpenSSH 共用。
+    fn prompt_dialog(
+        &mut self,
+        session_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(prompt) = self.model.active_prompt(&session_id) else {
+            return div().hidden().into_any_element();
+        };
+        match prompt {
+            AuthPrompt::HostKey { info, changed_from } => {
+                let weak_trust = self.weak.clone();
+                let weak_reject = self.weak.clone();
+                let id_trust = session_id.clone();
+                let id_reject = session_id;
+                let changed = changed_from.is_some();
+                let title = if changed {
+                    crate::tr!("⚠ 服务器主机密钥已变更").to_string()
+                } else {
+                    crate::tr!("首次连接该主机，请确认主机密钥指纹").to_string()
+                };
+                let mut col = div().flex().flex_col().gap_3().child(
+                    self.dialog_header(
+                        cx,
+                        title,
+                        Some(
+                            crate::tr!("确认后将写入 ~/.ssh/known_hosts，与 OpenSSH 共用。")
+                                .to_string(),
+                        ),
+                    ),
+                );
+                if let Some(old) = &changed_from {
+                    col = col.child(
+                        div()
+                            .text_xs()
+                            .text_color(super::danger(cx))
+                            .child(crate::tfn!("上次指纹：{old}", old => old)),
+                    );
+                }
+                let host_pattern = info.entry_line.split_whitespace().next().unwrap_or("");
+                col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .px_4()
+                        .py_3()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border_color(cx))
+                        .bg(super::surface(cx))
+                        .child(div().text_xs().text_color(muted(cx)).child(crate::tf!(
+                            "{} · {}",
+                            host_pattern,
+                            info.key_type
+                        )))
+                        .child(
+                            div()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_sm()
+                                .text_color(if changed {
+                                    super::danger(cx)
+                                } else {
+                                    foreground(cx)
+                                })
+                                .child(info.fingerprint.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .pt_2()
+                        .child(
+                            Button::new("hostkey-reject")
+                                .icon(icons::ic(icons::ERR))
+                                .label(crate::tr!("拒绝连接"))
+                                .on_click(move |_, _window, cx| {
+                                    let id = id_reject.clone();
+                                    super::update_root(
+                                        &weak_reject,
+                                        cx,
+                                        move |view, window, cx| {
+                                            view.model.cancel_prompt(&id);
+                                            view.clear_prompt_inputs(window, cx);
+                                            cx.notify();
+                                        },
+                                    );
+                                }),
+                        )
+                        .child(
+                            Button::new("hostkey-trust")
+                                .primary()
+                                .icon(icons::ic(icons::KEY))
+                                .label(crate::tr!("信任并继续"))
+                                .on_click(move |_, _window, cx| {
+                                    let id = id_trust.clone();
+                                    super::update_root(&weak_trust, cx, move |view, window, cx| {
+                                        view.model.answer_prompt(&id, vec!["trust".into()]);
+                                        view.clear_prompt_inputs(window, cx);
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                )
+                .into_any_element()
+            }
+            AuthPrompt::Password { instruction } => {
+                self.sync_prompt_inputs(1, |_| true, window, cx);
+                let input = self.prompt_inputs[0].clone();
+                let weak_ok = self.weak.clone();
+                let weak_cancel = self.weak.clone();
+                let weak_rem = self.weak.clone();
+                let id_ok = session_id.clone();
+                let id_cancel = session_id;
+                let remember = self.prompt_remember;
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(self.dialog_header(cx, instruction, None))
+                    .child(Input::new(&input))
+                    .child(
+                        Checkbox::new("prompt-remember")
+                            .label(crate::tr!(
+                                "记住此密码（明文保存到当前主机配置，下次自动登录）"
+                            ))
+                            .checked(remember)
+                            .on_click(move |checked, _window, cx| {
+                                let checked = *checked;
+                                super::update_root(&weak_rem, cx, move |view, _window, cx| {
+                                    view.prompt_remember = checked;
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .pt_2()
+                            .child(
+                                Button::new("prompt-cancel")
+                                    .icon(icons::ic(icons::ERR))
+                                    .label(crate::tr!("取消"))
+                                    .on_click(move |_, _window, cx| {
+                                        let id = id_cancel.clone();
+                                        super::update_root(
+                                            &weak_cancel,
+                                            cx,
+                                            move |view, window, cx| {
+                                                view.model.cancel_prompt(&id);
+                                                view.clear_prompt_inputs(window, cx);
+                                                cx.notify();
+                                            },
+                                        );
+                                    }),
+                            )
+                            .child(
+                                Button::new("prompt-ok")
+                                    .primary()
+                                    .icon(icons::ic(icons::CONNECT))
+                                    .label(crate::tr!("登录"))
+                                    .on_click(move |_, _window, cx| {
+                                        let id = id_ok.clone();
+                                        super::update_root(
+                                            &weak_ok,
+                                            cx,
+                                            move |view, window, cx| {
+                                                let answers = view.read_prompt_inputs(cx);
+                                                if view.prompt_remember
+                                                    && let Some(password) =
+                                                        answers.first().filter(|s| !s.is_empty())
+                                                    && let Some(host_id) = view
+                                                        .model
+                                                        .sessions
+                                                        .sessions
+                                                        .iter()
+                                                        .find(|s| s.id == id)
+                                                        .map(|s| s.host.id.clone())
+                                                    && crate::config::store_credentials(
+                                                        &mut view.model.config.hosts,
+                                                        &host_id,
+                                                        Some(password.clone()),
+                                                        None,
+                                                    )
+                                                {
+                                                    view.model.persist_silent();
+                                                }
+                                                view.clear_prompt_inputs(window, cx);
+                                                view.model.answer_prompt(&id, answers);
+                                                cx.notify();
+                                            },
+                                        );
+                                    }),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            AuthPrompt::KeyboardInteractive {
+                name,
+                instruction,
+                prompts,
+            } => {
+                self.sync_prompt_inputs(
+                    prompts.len(),
+                    |i| !prompts.get(i).is_some_and(|(_, echo)| *echo),
+                    window,
+                    cx,
+                );
+                let inputs = self.prompt_inputs.clone();
+                let weak_ok = self.weak.clone();
+                let weak_cancel = self.weak.clone();
+                let weak_rem = self.weak.clone();
+                let id_ok = session_id.clone();
+                let id_cancel = session_id;
+                let remember = self.prompt_remember;
+                let title = if name.is_empty() {
+                    crate::tr!("服务器要求交互式认证").to_string()
+                } else {
+                    name
+                };
+                let mut col = div().flex().flex_col().gap_3().child(self.dialog_header(
+                    cx,
+                    title,
+                    (!instruction.is_empty()).then_some(instruction),
+                ));
+                for (label, input) in prompts.iter().map(|(label, _)| label).zip(inputs.iter()) {
+                    col = col.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().text_color(muted(cx)).child(label.clone()))
+                            .child(Input::new(input)),
+                    );
+                }
+                col.child(
+                    Checkbox::new("prompt-kbd-remember")
+                        .label(crate::tr!("记住首项输入（明文保存到当前主机配置）"))
+                        .checked(remember)
+                        .on_click(move |checked, _window, cx| {
+                            let checked = *checked;
+                            super::update_root(&weak_rem, cx, move |view, _window, cx| {
+                                view.prompt_remember = checked;
+                                cx.notify();
+                            });
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .pt_2()
+                        .child(
+                            Button::new("prompt-kbd-cancel")
+                                .icon(icons::ic(icons::ERR))
+                                .label(crate::tr!("取消"))
+                                .on_click(move |_, _window, cx| {
+                                    let id = id_cancel.clone();
+                                    super::update_root(
+                                        &weak_cancel,
+                                        cx,
+                                        move |view, window, cx| {
+                                            view.model.cancel_prompt(&id);
+                                            view.clear_prompt_inputs(window, cx);
+                                            cx.notify();
+                                        },
+                                    );
+                                }),
+                        )
+                        .child(
+                            Button::new("prompt-kbd-ok")
+                                .primary()
+                                .icon(icons::ic(icons::OK))
+                                .label(crate::tr!("确认"))
+                                .on_click(move |_, _window, cx| {
+                                    let id = id_ok.clone();
+                                    super::update_root(&weak_ok, cx, move |view, window, cx| {
+                                        let answers = view.read_prompt_inputs(cx);
+                                        if view.prompt_remember
+                                            && let Some(password) =
+                                                answers.first().filter(|s| !s.is_empty())
+                                            && let Some(host_id) = view
+                                                .model
+                                                .sessions
+                                                .sessions
+                                                .iter()
+                                                .find(|s| s.id == id)
+                                                .map(|s| s.host.id.clone())
+                                            && crate::config::store_credentials(
+                                                &mut view.model.config.hosts,
+                                                &host_id,
+                                                Some(password.clone()),
+                                                None,
+                                            )
+                                        {
+                                            view.model.persist_silent();
+                                        }
+                                        view.clear_prompt_inputs(window, cx);
+                                        view.model.answer_prompt(&id, answers);
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                )
+                .into_any_element()
+            }
+        }
     }
 
     fn delete_dialog(
