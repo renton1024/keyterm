@@ -12,7 +12,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 
-use super::{Dialog, RootView, SftpInputKind, border_color, foreground, icons, muted};
+use super::{Dialog, RootView, SftpInputKind, border_color, foreground, icons, motion, muted};
 
 impl RootView {
     pub fn dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -20,10 +20,9 @@ impl RootView {
             return div().hidden().into_any_element();
         }
         let weak_close = self.weak.clone();
+        let dialog_key = format!("{:?}", self.model.dialog);
         let overlay = div()
             .id("gpu-dialog-overlay")
-            .absolute()
-            .inset_0()
             .bg(cx.theme().colors.overlay)
             .flex()
             .items_center()
@@ -36,7 +35,7 @@ impl RootView {
             });
         let panel = div()
             .id("gpu-dialog-panel")
-            .w(px(560.0))
+            .w_full()
             .max_h(px(620.0))
             .overflow_y_scroll()
             .p_6()
@@ -48,9 +47,20 @@ impl RootView {
             .flex_col()
             .gap_3()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {});
-        overlay
-            .child(panel.child(self.dialog_content(window, cx)))
-            .into_any_element()
+        let panel = motion::dialog_pop(
+            panel.child(self.dialog_content(window, cx)),
+            format!("gpu-dialog-panel-{dialog_key}"),
+            560.0,
+        );
+        motion::enter(
+            overlay.child(panel),
+            format!("gpu-dialog-overlay-{dialog_key}"),
+            0,
+            240,
+            motion::ease_out_quint,
+            |el, t| el.absolute().inset_0().opacity(t.clamp(0.0, 1.0)),
+        )
+        .into_any_element()
     }
 
     fn dialog_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

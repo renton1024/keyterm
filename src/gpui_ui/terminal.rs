@@ -15,7 +15,9 @@ use termwiz::color::ColorAttribute;
 use crate::embedded::session::Control;
 use crate::embedded::termwiz_screen::{MouseEventKind, MouseMode, MouseMods, line_height};
 
-use super::{RootView, accent, border_color, foreground, icons, muted, selected_surface, surface};
+use super::{
+    RootView, accent, border_color, foreground, icons, motion, muted, selected_surface, surface,
+};
 
 const PALETTE_DARK: [u32; 16] = [
     0x2b_32_40, 0xe0_6c_75, 0x98_c3_79, 0xe5_c0_7b, 0x61_af_ef, 0xc6_78_dd, 0x56_b6_c2, 0xd7_dc_e5,
@@ -116,9 +118,13 @@ pub fn key_bytes(k: &Keystroke) -> Option<Vec<u8>> {
 }
 
 impl RootView {
-    pub fn terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn terminal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         if !self.model.terminal_open {
-            return div().id("gpu-terminal-empty").hidden();
+            return div().id("gpu-terminal-empty").hidden().into_any_element();
         }
         let weak = self.weak.clone();
         let tab_bar = div()
@@ -199,52 +205,59 @@ impl RootView {
 
         let weak_zoom = self.weak.clone();
         let body = self.terminal_body(window, cx);
-        div()
-            .id("gpu-terminal")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .bg(cx.theme().colors.background)
-            .child(tab_bar)
-            .child(body)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .text_color(muted(cx))
-                    .border_t_1()
-                    .border_color(border_color(cx))
-                    .child(
-                        self.model
-                            .sessions
-                            .active()
-                            .map(|s| s.status.label())
-                            .unwrap_or_default(),
-                    )
-                    .child(
-                        Button::new("term-zoom-reset")
-                            .ghost()
-                            .compact()
-                            .icon(icons::ic(icons::RENAME))
-                            .label(crate::tr!("恢复终端默认字号"))
-                            .on_click(move |_, _window, cx| {
-                                super::update_root(&weak_zoom, cx, |view, _window, cx| {
-                                    view.model.terminal.target_font_size =
-                                        crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
-                                    view.model.terminal.font_dirty = true;
-                                    view.model.terminal.last_font_change =
-                                        Some(std::time::Instant::now());
-                                    cx.notify();
-                                });
-                            }),
-                    ),
-            )
+        motion::slide_in_right(
+            div()
+                .id("gpu-terminal")
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .flex_col()
+                .bg(cx.theme().colors.background)
+                .child(tab_bar)
+                .child(body)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_3()
+                        .py_1()
+                        .text_xs()
+                        .text_color(muted(cx))
+                        .border_t_1()
+                        .border_color(border_color(cx))
+                        .child(
+                            self.model
+                                .sessions
+                                .active()
+                                .map(|s| s.status.label())
+                                .unwrap_or_default(),
+                        )
+                        .child(
+                            Button::new("term-zoom-reset")
+                                .ghost()
+                                .compact()
+                                .icon(icons::ic(icons::RENAME))
+                                .label(crate::tr!("恢复终端默认字号"))
+                                .on_click(move |_, _window, cx| {
+                                    super::update_root(&weak_zoom, cx, |view, _window, cx| {
+                                        view.model.terminal.target_font_size =
+                                            crate::embedded::termwiz_screen::DEFAULT_FONT_SIZE;
+                                        view.model.terminal.font_dirty = true;
+                                        view.model.terminal.last_font_change =
+                                            Some(std::time::Instant::now());
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                ),
+            "gpu-terminal-enter",
+            0,
+            52.0,
+            440,
+        )
+        .into_any_element()
     }
 
     fn terminal_body(

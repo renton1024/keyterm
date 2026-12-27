@@ -7,10 +7,14 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 
 use crate::config::{AppearanceMode, RenderBackend};
 
-use super::{Dialog, RootView, border_color, icons, muted, success};
+use super::{Dialog, RootView, border_color, icons, motion, muted, success};
 
 impl RootView {
-    pub fn footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn footer(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let weak_theme = self.weak.clone();
         let weak_settings = self.weak.clone();
         let weak_about = self.weak.clone();
@@ -121,17 +125,33 @@ impl RootView {
                     .items_center()
                     .gap_2()
                     .child(if let Some(n) = notice {
-                        div()
-                            .text_color(if n.error {
-                                super::danger(cx)
-                            } else {
-                                success(cx)
-                            })
-                            .child(n.message)
+                        motion::slide_in_right(
+                            div()
+                                .text_color(if n.error {
+                                    super::danger(cx)
+                                } else {
+                                    success(cx)
+                                })
+                                .child(n.message.clone()),
+                            format!("gpu-notice-{}", n.message),
+                            0,
+                            18.0,
+                            360,
+                        )
+                        .into_any_element()
                     } else if !session_status.is_empty() {
-                        div().text_color(muted(cx)).child(session_status)
-                    } else {
                         div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(motion::pulse(
+                                div().w(px(6.0)).h(px(6.0)).rounded_full().bg(success(cx)),
+                                "gpu-status-dot",
+                            ))
+                            .child(div().text_color(muted(cx)).child(session_status))
+                            .into_any_element()
+                    } else {
+                        div().into_any_element()
                     })
                     .child(
                         Button::new("footer-tmux")

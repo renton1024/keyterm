@@ -14,7 +14,9 @@ use gpui_kit::component::{
 
 use crate::embedded::sftp::{RemoteEntry, SftpRequest, TransferKind};
 
-use super::{Dialog, RootView, SftpInputKind, accent, border_color, foreground, icons, muted};
+use super::{
+    Dialog, RootView, SftpInputKind, accent, border_color, foreground, icons, motion, muted,
+};
 
 fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
@@ -54,9 +56,13 @@ fn format_modified(ts: Option<u64>) -> String {
 }
 
 impl RootView {
-    pub fn sftp(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn sftp(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         if !self.model.sftp.open {
-            return div().id("gpu-sftp-empty").hidden();
+            return div().id("gpu-sftp-empty").hidden().into_any_element();
         }
         let weak = self.weak.clone();
         let path_input = self.sftp_path_input.clone();
@@ -67,8 +73,7 @@ impl RootView {
         let drop_active = self.model.sftp.drag_hover;
         let mut col = div()
             .id("gpu-sftp")
-            .w(px(self.model.sftp_width))
-            .min_w(px(300.0))
+            .w_full()
             .h_full()
             .flex_shrink_0()
             .flex()
@@ -557,7 +562,20 @@ impl RootView {
                     .child(err.clone()),
             );
         }
-        col
+        let target_width = self.model.sftp_width;
+        motion::enter(
+            col,
+            format!("gpu-sftp-enter-{}", self.model.sftp.label),
+            0,
+            480,
+            motion::ease_out_back,
+            move |el, t| {
+                el.w(px(target_width * t.clamp(0.0, 1.2)))
+                    .opacity(t.clamp(0.0, 1.0))
+                    .ml(px(40.0 * (1.0 - t)))
+            },
+        )
+        .into_any_element()
     }
 }
 

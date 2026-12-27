@@ -11,7 +11,7 @@ use gpui_kit::component::{
 
 use crate::model::TreeKey;
 
-use super::{RootView, accent, foreground, icons, muted, surface_hover};
+use super::{RootView, accent, foreground, icons, motion, muted, surface_hover};
 
 /// 树键盘导航方向。
 #[derive(Clone, Copy, Debug)]
@@ -22,21 +22,45 @@ pub enum TreeNav {
     Right,
 }
 
+/// 侧栏启动 / 折叠切换的弹性展开动画：宽度从 44px 弹到目标宽度并淡入。
+fn sidebar_motion<E: gpui::IntoElement + 'static>(
+    element: E,
+    collapsed: bool,
+    target_width: f32,
+) -> impl gpui::IntoElement + use<E> {
+    motion::enter(
+        element,
+        format!("gpu-sidebar-enter-{collapsed}"),
+        0,
+        480,
+        motion::ease_out_back,
+        move |el, t| {
+            let width = if collapsed {
+                44.0
+            } else {
+                44.0 + (target_width - 44.0) * t
+            };
+            el.w(px(width))
+                .opacity(t.clamp(0.0, 1.0))
+                .ml(px(-22.0 * (1.0 - t)))
+        },
+    )
+}
+
 impl RootView {
-    pub fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn sidebar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let weak = self.weak.clone();
         let weak_brand = self.weak.clone();
         let weak_add = self.weak.clone();
         let weak_probe = self.weak.clone();
         let collapsed = self.model.sidebar_collapsed;
-        let width = if collapsed {
-            px(44.0)
-        } else {
-            px(self.model.sidebar_width)
-        };
         let mut col = div()
             .id("gpu-sidebar")
-            .w(width)
+            .w_full()
             .h_full()
             .flex_shrink_0()
             .flex()
@@ -128,38 +152,42 @@ impl RootView {
         if collapsed {
             let weak_expand = self.weak.clone();
             let weak_add = self.weak.clone();
-            return col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .child(
-                        Button::new("expand-add")
-                            .ghost()
-                            .compact()
-                            .icon(icons::ic(icons::ADD))
-                            .on_click(move |_, _window, cx| {
-                                super::update_root(&weak_add, cx, |view, _window, cx| {
-                                    view.model.editor = super::EditorFields::new();
-                                    view.model.dialog = super::Dialog::Editor;
-                                    cx.notify();
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("expand-sidebar")
-                            .ghost()
-                            .compact()
-                            .icon(icons::ic(gpui_kit::assets::IconName::PanelLeftOpen))
-                            .on_click(move |_, _window, cx| {
-                                super::update_root(&weak_expand, cx, |view, _window, cx| {
-                                    view.model.sidebar_collapsed = false;
-                                    cx.notify();
-                                });
-                            }),
-                    ),
+            return sidebar_motion(
+                col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .child(
+                            Button::new("expand-add")
+                                .ghost()
+                                .compact()
+                                .icon(icons::ic(icons::ADD))
+                                .on_click(move |_, _window, cx| {
+                                    super::update_root(&weak_add, cx, |view, _window, cx| {
+                                        view.model.editor = super::EditorFields::new();
+                                        view.model.dialog = super::Dialog::Editor;
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                        .child(
+                            Button::new("expand-sidebar")
+                                .ghost()
+                                .compact()
+                                .icon(icons::ic(gpui_kit::assets::IconName::PanelLeftOpen))
+                                .on_click(move |_, _window, cx| {
+                                    super::update_root(&weak_expand, cx, |view, _window, cx| {
+                                        view.model.sidebar_collapsed = false;
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                ),
+                collapsed,
+                self.model.sidebar_width,
             );
         }
 
@@ -212,10 +240,10 @@ impl RootView {
                     });
                 }
             });
-        for (key, label, depth) in self.tree_rows() {
-            tree = tree.child(self.tree_row(key, label, depth, window, cx));
+        for (index, (key, label, depth)) in self.tree_rows().into_iter().enumerate() {
+            tree = tree.child(self.tree_row(key, label, depth, window, cx, index));
         }
-        col.child(tree)
+        sidebar_motion(col.child(tree), collapsed, self.model.sidebar_width)
     }
 
     fn tree_rows(&self) -> Vec<(TreeKey, String, usize)> {
@@ -229,7 +257,9 @@ impl RootView {
         depth: usize,
         _window: &mut Window,
         cx: &mut Context<Self>,
+        index: usize,
     ) -> impl IntoElement {
+        let motion_id = format!("tree-motion-{key:?}");
         let weak = self.weak.clone();
         let weak_clip = self.weak.clone();
         let weak_ctx = self.weak.clone();
@@ -373,7 +403,7 @@ impl RootView {
             _ => None,
         };
         let timeout_secs = self.model.settings.connect_timeout;
-        row.context_menu(move |menu, _window, _cx| {
+        let row = row.context_menu(move |menu, _window, _cx| {
             let key = ctx_key.clone();
             let host = ctx_host.clone();
             let group = group_name.clone();
@@ -513,7 +543,8 @@ impl RootView {
                         });
                     }),
             )
-        })
+        });
+        motion::slide_in_left(row, motion_id, (index as u64 * 30).min(240), 16.0, 380)
     }
 }
 

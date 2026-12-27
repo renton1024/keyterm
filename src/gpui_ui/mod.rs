@@ -8,6 +8,7 @@ mod hosts;
 mod icons;
 mod menu;
 mod model;
+mod motion;
 mod select;
 mod sftp;
 mod sidebar;
@@ -606,7 +607,7 @@ impl Render for RootView {
             })
             .child(self.sidebar(window, cx))
             .child(self.sidebar_resizer(cx))
-            .child(
+            .child(motion::rise_in(
                 div()
                     .id("keyterm-main")
                     .flex_1()
@@ -617,14 +618,26 @@ impl Render for RootView {
                     .child(self.terminal(window, cx))
                     .child(self.sftp_resizer(window, cx))
                     .child(self.sftp(window, cx)),
-            );
+                "gpu-main-enter",
+                80,
+                22.0,
+                460,
+                false,
+            ));
 
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(view)
-            .child(self.footer(window, cx))
+            .child(motion::rise_in(
+                self.footer(window, cx),
+                "gpu-footer-enter",
+                150,
+                26.0,
+                440,
+                false,
+            ))
             .child(self.dialogs(window, cx))
     }
 }

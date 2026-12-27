@@ -8,8 +8,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use crate::model::{Host, IdentityStatus, format_last_used};
 
 use super::{
-    RootView, accent, border_color, foreground, icons, muted, selected_border, selected_surface,
-    success, surface, surface_hover, warning,
+    RootView, accent, border_color, foreground, icons, motion, muted, selected_border,
+    selected_surface, success, surface, surface_hover, warning,
 };
 
 impl RootView {
@@ -92,7 +92,7 @@ impl RootView {
             );
 
         let mut list = div().id("gpu-host-list").px(px(16.0)).pb(px(4.0));
-        for host in visible.clone() {
+        for (index, host) in visible.clone().into_iter().enumerate() {
             let id = host.id.clone();
             let lat = latencies.get(&host.id).copied();
             let is_selected =
@@ -103,6 +103,7 @@ impl RootView {
             let weak_connect = self.weak.clone();
             let connect_host = host.clone();
             let connect_now = host.clone();
+            let motion_id = format!("host-row-{id}");
             let click_key = format!("host:{id}");
             let connect_key = format!("connect-{id}");
             let address = format!("{}@{}:{}", host.user, host.host, host.port);
@@ -279,6 +280,8 @@ impl RootView {
                                 }),
                         ),
                 );
+            let row =
+                motion::slide_in_left(row, motion_id, (index as u64 * 45).min(360), 28.0, 420);
             list = list.child(row);
         }
         // 列表与详情卡片共享同一个滚动容器：避免详情把列表挤出可视区域或遮挡底部状态栏。
@@ -296,7 +299,7 @@ impl RootView {
     }
 
     /// 空状态欢迎页：居中引导 + 底部统计卡片，保持克制留白与清晰层次。
-    fn empty_welcome(&self, cx: &App) -> impl IntoElement {
+    fn empty_welcome(&self, cx: &App) -> impl IntoElement + use<> {
         let weak_add = self.weak.clone();
         let all = self.model.config.hosts.len();
         let favorites = self.model.favorite_count();
@@ -310,7 +313,7 @@ impl RootView {
             .flex()
             .flex_col()
             .bg(cx.theme().colors.background)
-            .child(
+            .child(motion::rise_in(
                 div()
                     .flex_1()
                     .flex()
@@ -360,16 +363,21 @@ impl RootView {
                                 });
                             }),
                     ),
-            )
+                "gpu-welcome-hero",
+                60,
+                30.0,
+                480,
+                true,
+            ))
             .child(
                 div()
                     .flex()
                     .gap(px(12.0))
                     .px(px(24.0))
                     .pb(px(24.0))
-                    .child(stat_card(cx, all, crate::tr!("全部主机")))
-                    .child(stat_card(cx, favorites, crate::tr!("收藏主机")))
-                    .child(stat_card(cx, groups, crate::tr!("分组"))),
+                    .child(stat_card(cx, all, crate::tr!("全部主机"), 180))
+                    .child(stat_card(cx, favorites, crate::tr!("收藏主机"), 250))
+                    .child(stat_card(cx, groups, crate::tr!("分组"), 320)),
             )
     }
 
@@ -378,7 +386,7 @@ impl RootView {
         host: Host,
         _window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let weak_connect = self.weak.clone();
         let connect_host = host.clone();
         let weak_edit = self.weak.clone();
@@ -534,142 +542,156 @@ impl RootView {
                 ),
         );
 
-        div()
-            .id("gpu-host-detail")
-            .flex_shrink_0()
-            .mx_4()
-            .mt_2()
-            .mb_2()
-            .p_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(border_color(cx))
-            .bg(surface(cx))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(foreground(cx))
-                            .child(host.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("detail-connect")
-                                    .primary()
-                                    .compact()
-                                    .icon(icons::ic(icons::CONNECT))
-                                    .label(crate::tr!("连接"))
-                                    .on_click(move |_, _window, cx| {
-                                        let host = connect_host.clone();
-                                        super::update_root(
-                                            &weak_connect,
-                                            cx,
-                                            move |view, _window, cx| {
-                                                view.model.begin_connect(host);
-                                                cx.notify();
-                                            },
-                                        );
-                                    }),
-                            )
-                            .child(
-                                Button::new("detail-copy")
-                                    .compact()
-                                    .icon(icons::ic(icons::COPY))
-                                    .label(crate::tr!("复制命令"))
-                                    .on_click(move |_, _window, cx| {
-                                        let host = copy_host.clone();
-                                        super::update_root(
-                                            &weak_copy,
-                                            cx,
-                                            move |view, _window, cx| {
-                                                let cmd = view.model.copy_command(host);
-                                                cx.write_to_clipboard(
-                                                    gpui::ClipboardItem::new_string(cmd),
-                                                );
-                                                view.model.toast(super::Notice::ok(crate::tr!(
-                                                    "已复制 ssh 命令到剪贴板"
-                                                )));
-                                                cx.notify();
-                                            },
-                                        );
-                                    }),
-                            )
-                            .child(
-                                Button::new("detail-edit")
-                                    .compact()
-                                    .icon(icons::ic(icons::EDIT))
-                                    .label(crate::tr!("编辑…"))
-                                    .on_click(move |_, _window, cx| {
-                                        let host = edit_host.clone();
-                                        super::update_root(
-                                            &weak_edit,
-                                            cx,
-                                            move |view, _window, cx| {
-                                                view.model.editor =
-                                                    super::EditorFields::from_host(&host);
-                                                view.model.dialog = super::Dialog::Editor;
-                                                cx.notify();
-                                            },
-                                        );
-                                    }),
-                            )
-                            .child(
-                                Button::new("detail-delete")
-                                    .ghost()
-                                    .compact()
-                                    .icon(icons::ic(icons::DELETE))
-                                    .label(crate::tr!("删除"))
-                                    .on_click(move |_, _window, cx| {
-                                        let id = del_id.clone();
-                                        super::update_root(
-                                            &weak_del,
-                                            cx,
-                                            move |view, _window, cx| {
-                                                view.model.dialog = super::Dialog::Delete(id);
-                                                cx.notify();
-                                            },
-                                        );
-                                    }),
-                            ),
-                    ),
-            )
-            .child(fields)
+        motion::rise_in(
+            div()
+                .id("gpu-host-detail")
+                .flex_shrink_0()
+                .mx_4()
+                .mt_2()
+                .mb_2()
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(border_color(cx))
+                .bg(surface(cx))
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_base()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(foreground(cx))
+                                .child(host.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(
+                                    Button::new("detail-connect")
+                                        .primary()
+                                        .compact()
+                                        .icon(icons::ic(icons::CONNECT))
+                                        .label(crate::tr!("连接"))
+                                        .on_click(move |_, _window, cx| {
+                                            let host = connect_host.clone();
+                                            super::update_root(
+                                                &weak_connect,
+                                                cx,
+                                                move |view, _window, cx| {
+                                                    view.model.begin_connect(host);
+                                                    cx.notify();
+                                                },
+                                            );
+                                        }),
+                                )
+                                .child(
+                                    Button::new("detail-copy")
+                                        .compact()
+                                        .icon(icons::ic(icons::COPY))
+                                        .label(crate::tr!("复制命令"))
+                                        .on_click(move |_, _window, cx| {
+                                            let host = copy_host.clone();
+                                            super::update_root(
+                                                &weak_copy,
+                                                cx,
+                                                move |view, _window, cx| {
+                                                    let cmd = view.model.copy_command(host);
+                                                    cx.write_to_clipboard(
+                                                        gpui::ClipboardItem::new_string(cmd),
+                                                    );
+                                                    view.model.toast(super::Notice::ok(
+                                                        crate::tr!("已复制 ssh 命令到剪贴板"),
+                                                    ));
+                                                    cx.notify();
+                                                },
+                                            );
+                                        }),
+                                )
+                                .child(
+                                    Button::new("detail-edit")
+                                        .compact()
+                                        .icon(icons::ic(icons::EDIT))
+                                        .label(crate::tr!("编辑…"))
+                                        .on_click(move |_, _window, cx| {
+                                            let host = edit_host.clone();
+                                            super::update_root(
+                                                &weak_edit,
+                                                cx,
+                                                move |view, _window, cx| {
+                                                    view.model.editor =
+                                                        super::EditorFields::from_host(&host);
+                                                    view.model.dialog = super::Dialog::Editor;
+                                                    cx.notify();
+                                                },
+                                            );
+                                        }),
+                                )
+                                .child(
+                                    Button::new("detail-delete")
+                                        .ghost()
+                                        .compact()
+                                        .icon(icons::ic(icons::DELETE))
+                                        .label(crate::tr!("删除"))
+                                        .on_click(move |_, _window, cx| {
+                                            let id = del_id.clone();
+                                            super::update_root(
+                                                &weak_del,
+                                                cx,
+                                                move |view, _window, cx| {
+                                                    view.model.dialog = super::Dialog::Delete(id);
+                                                    cx.notify();
+                                                },
+                                            );
+                                        }),
+                                ),
+                        ),
+                )
+                .child(fields),
+            format!("gpu-detail-{}", host.id),
+            0,
+            26.0,
+            400,
+            true,
+        )
     }
 }
 
-fn stat_card(cx: &App, value: usize, label: &'static str) -> impl IntoElement {
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .px(px(16.0))
-        .py(px(14.0))
-        .rounded_md()
-        .border_1()
-        .border_color(border_color(cx))
-        .bg(surface(cx))
-        .child(
-            div()
-                .text_lg()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(foreground(cx))
-                .child(value.to_string()),
-        )
-        .child(div().text_xs().text_color(muted(cx)).child(label))
+fn stat_card(cx: &App, value: usize, label: &'static str, delay_ms: u64) -> impl IntoElement {
+    motion::rise_in(
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .px(px(16.0))
+            .py(px(14.0))
+            .rounded_md()
+            .border_1()
+            .border_color(border_color(cx))
+            .bg(surface(cx))
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(foreground(cx))
+                    .child(value.to_string()),
+            )
+            .child(div().text_xs().text_color(muted(cx)).child(label)),
+        format!("gpu-stat-{label}"),
+        delay_ms,
+        34.0,
+        480,
+        true,
+    )
 }
 
 fn detail_field(
